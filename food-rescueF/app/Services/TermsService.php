@@ -7,8 +7,10 @@ use App\Models\TermsVersion;
 use App\Models\User;
 use App\Notifications\TermsUpdatedNotification;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 
 class TermsService
 {
@@ -17,10 +19,17 @@ class TermsService
      */
     public function getCurrentVersionRecord(): ?TermsVersion
     {
-        return TermsVersion::published()
-            ->orderByDesc('published_at')
-            ->orderByDesc('id')
-            ->first();
+        try {
+            return TermsVersion::published()
+                ->orderByDesc('published_at')
+                ->orderByDesc('id')
+                ->first();
+        } catch (QueryException $e) {
+            if (!Schema::hasTable('terms_versions')) {
+                return null;
+            }
+            throw $e;
+        }
     }
 
     /**

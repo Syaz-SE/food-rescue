@@ -22,7 +22,13 @@ export default function Login() {
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      toast.error(
+        formatApiError(
+          err.response?.data?.detail ??
+            err.response?.data?.errors ??
+            err.response?.data?.message
+        ) || err.message
+      );
     } finally {
       setBusy(false);
     }

@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Services\TermsService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class TermsController extends Controller
 {
@@ -48,18 +50,25 @@ class TermsController extends Controller
      */
     public function history(Request $request)
     {
-        $items = $request->user()
-            ->termsAcceptances()
-            ->orderByDesc('accepted_at')
-            ->orderByDesc('id')
-            ->get()
-            ->map(fn ($item) => [
-                'id' => $item->id,
-                'terms_version' => $item->terms_version,
-                'accepted_at' => optional($item->accepted_at)->toIso8601String(),
-            ]);
+        try {
+            $items = $request->user()
+                ->termsAcceptances()
+                ->orderByDesc('accepted_at')
+                ->orderByDesc('id')
+                ->get()
+                ->map(fn ($item) => [
+                    'id' => $item->id,
+                    'terms_version' => $item->terms_version,
+                    'accepted_at' => optional($item->accepted_at)->toIso8601String(),
+                ]);
 
-        return response()->json($items);
+            return response()->json($items);
+        } catch (QueryException $e) {
+            if (!Schema::hasTable('terms_acceptances')) {
+                return response()->json([]);
+            }
+            throw $e;
+        }
     }
 
     /**
