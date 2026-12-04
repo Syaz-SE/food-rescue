@@ -17,18 +17,33 @@ export default function Register() {
   const { t } = useLang();
   const { register } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "beneficiary", phone: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", password_confirmation: "", role: "beneficiary", phone: "" });
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const handle = async (e) => {
     e.preventDefault();
+    setError("");
+    if (form.password !== form.password_confirmation) {
+      const msg = t("passwords_mismatch");
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     setBusy(true);
     try {
       const u = await register(form);
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      const msg =
+        formatApiError(
+          err.response?.data?.detail ??
+            err.response?.data?.errors ??
+            err.response?.data?.message
+        ) || err.message;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -88,6 +103,13 @@ export default function Register() {
               data-testid="register-password"
             />
           </Field>
+          <Field label={t("confirm_password")}>
+            <input
+              type="password" required minLength={6} value={form.password_confirmation} onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
+              className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
+              data-testid="register-password-confirmation"
+            />
+          </Field>
           <Field label={t("phone")}>
             <input
               value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -95,6 +117,16 @@ export default function Register() {
               data-testid="register-phone"
             />
           </Field>
+
+          {error && (
+            <p
+              className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3"
+              role="alert"
+              data-testid="register-error"
+            >
+              {error}
+            </p>
+          )}
 
           <button
             type="submit" disabled={busy}
