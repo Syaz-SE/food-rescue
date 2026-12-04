@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Utensils, HeartHandshake, Truck } from "lucide-react";
@@ -6,6 +6,7 @@ import { PublicLayout, roleHome } from "../components/Layout";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { formatApiError } from "../lib/api";
+import { clearRegisterDraft, getRegisterDraft, saveRegisterDraft } from "../lib/registerDraft";
 
 const ROLES = [
   { value: "restaurant", icon: Utensils },
@@ -13,22 +14,58 @@ const ROLES = [
   { value: "volunteer", icon: Truck },
 ];
 
+const EMPTY_FORM = {
+  name: "",
+  email: "",
+  password: "",
+  password_confirmation: "",
+  role: "beneficiary",
+  phone: "",
+  terms_accepted: false,
+};
+
 export default function Register() {
   const { t } = useLang();
   const { register } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "beneficiary", phone: "" });
+  const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...(getRegisterDraft() || {}) }));
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    saveRegisterDraft(form);
+  }, [form]);
 
   const handle = async (e) => {
     e.preventDefault();
+    setError("");
+    if (form.password !== form.password_confirmation) {
+      const msg = t("passwords_mismatch");
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!form.terms_accepted) {
+      const msg = t("terms_required_error");
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     setBusy(true);
     try {
       const u = await register(form);
+      clearRegisterDraft();
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      const msg =
+        formatApiError(
+          err.response?.data?.detail ??
+            err.response?.data?.errors ??
+            err.response?.data?.message
+        ) || err.message;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -88,6 +125,13 @@ export default function Register() {
               data-testid="register-password"
             />
           </Field>
+          <Field label={t("confirm_password")}>
+            <input
+              type="password" required minLength={6} value={form.password_confirmation} onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
+              className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
+              data-testid="register-password-confirmation"
+            />
+          </Field>
           <Field label={t("phone")}>
             <input
               value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -95,6 +139,48 @@ export default function Register() {
               data-testid="register-phone"
             />
           </Field>
+
+          <div
+            dir="rtl"
+            lang="ar"
+            className="rounded-xl border border-gray-200 bg-gray-50/70 p-4"
+            style={{ fontFamily: "Tajawal, Outfit, sans-serif" }}
+          >
+            <label className="flex items-start gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.terms_accepted}
+                onChange={(e) => setForm({ ...form, terms_accepted: e.target.checked })}
+                className="mt-1 h-4 w-4 rounded border-gray-300 text-rose-500 focus:ring-rose-400"
+                data-testid="register-terms-checkbox"
+              />
+              <span className="text-sm text-gray-800 leading-relaxed">
+                أوافق على{" "}
+                <Link
+                  to="/terms"
+                  state={{ fromRegister: true }}
+                  className="text-rose-600 hover:underline font-semibold"
+                  data-testid="register-terms-link"
+                >
+                  سياسات وشروط استخدام منصة إكرام
+                </Link>
+                . <span className="text-rose-500 font-bold">*</span>
+              </span>
+            </label>
+            <p className="mt-1.5 text-xs text-gray-500 ps-7">
+              {t("terms_mandatory_hint")}
+            </p>
+          </div>
+
+          {error && (
+            <p
+              className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3"
+              role="alert"
+              data-testid="register-error"
+            >
+              {error}
+            </p>
+          )}
 
           <button
             type="submit" disabled={busy}

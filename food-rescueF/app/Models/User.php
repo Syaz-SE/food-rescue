@@ -19,6 +19,8 @@ class User extends Authenticatable
         'phone',
         'role',
         'is_deleted',
+        'terms_accepted_at',
+        'terms_version',
     ];
 
     protected $hidden = [
@@ -30,6 +32,7 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'is_deleted' => 'boolean',
+        'terms_accepted_at' => 'datetime',
     ];
 
     public function foods()
@@ -45,6 +48,11 @@ class User extends Authenticatable
     public function deliveries()
     {
         return $this->hasMany(Delivery::class, 'volunteer_id');
+    }
+
+    public function termsAcceptances()
+    {
+        return $this->hasMany(TermsAcceptance::class, 'user_id');
     }
 
     public function isAdmin(): bool

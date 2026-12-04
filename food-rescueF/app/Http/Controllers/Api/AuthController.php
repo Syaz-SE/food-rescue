@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\TermsService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
@@ -14,24 +16,31 @@ class AuthController extends Controller
     /**
      * Public registration. Admin role is NEVER allowed here.
      */
-    public function register(Request $request)
+    public function register(Request $request, TermsService $termsService)
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
             'phone' => ['nullable', 'string', 'max:50'],
             'role' => ['required', Rule::in(['restaurant', 'beneficiary', 'volunteer'])],
+            'terms_accepted' => ['required', 'accepted'],
         ]);
 
-        $user = User::create([
-            'full_name' => $data['name'],
-            'email' => strtolower($data['email']),
-            'password' => Hash::make($data['password']),
-            'phone' => $data['phone'] ?? null,
-            'role' => $data['role'],
-            'is_deleted' => false,
-        ]);
+        $user = DB::transaction(function () use ($data, $termsService) {
+            $user = User::create([
+                'full_name' => $data['name'],
+                'email' => strtolower($data['email']),
+                'password' => Hash::make($data['password']),
+                'phone' => $data['phone'] ?? null,
+                'role' => $data['role'],
+                'is_deleted' => false,
+            ]);
+
+            $termsService->recordAcceptance($user);
+
+            return $user->fresh();
+        });
 
         $token = $user->createToken('api-token')->plainTextToken;
         return response()->json([

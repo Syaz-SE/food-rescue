@@ -1,17 +1,60 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Globe, LogOut, Utensils, LayoutDashboard, Package, Inbox, Truck, Search, UserCircle2, Users, Activity, Shield } from "lucide-react";
+import { Globe, LogOut, Utensils, LayoutDashboard, Package, Inbox, Truck, Search, UserCircle2, Users, Activity, FileText, Bell } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
+import { api } from "../lib/api";
 
 export function Topbar() {
   const { user, logout } = useAuth();
   const { lang, toggle, t } = useLang();
   const navigate = useNavigate();
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!user) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+    api
+      .get("/notifications")
+      .then(({ data }) => {
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unread_count || 0);
+      })
+      .catch(() => {});
+  }, [user]);
 
   const handleLogout = async () => {
     await logout();
     navigate("/");
+  };
+
+  const openNotification = async (n) => {
+    if (!n.read_at) {
+      try {
+        await api.patch(`/notifications/${n.id}/read`);
+        setNotifications((prev) =>
+          prev.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x))
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {}
+    }
+    setNotifOpen(false);
+    if (n.data?.action_url) {
+      navigate(n.data.action_url);
+    }
+  };
+
+  const markAllRead = async () => {
+    try {
+      await api.post("/notifications/read-all");
+      setNotifications((prev) => prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
+      setUnreadCount(0);
+    } catch {}
   };
 
   return (
@@ -26,6 +69,15 @@ export function Topbar() {
           </span>
         </Link>
         <div className="flex items-center gap-2">
+          <Link
+            to="/terms"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-gray-600 hover:text-rose-600 hover:bg-rose-50 transition-colors text-sm font-medium"
+            data-testid="nav-terms"
+            aria-label={t("terms_and_conditions")}
+          >
+            <FileText size={16} />
+            <span className="hidden sm:inline">{t("terms_and_conditions")}</span>
+          </Link>
           <button
             onClick={toggle}
             className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-gray-600 hover:text-rose-600 hover:bg-rose-50 transition-colors text-sm font-medium"
@@ -38,6 +90,66 @@ export function Topbar() {
 
           {user ? (
             <>
+              <div className="relative">
+                <button
+                  onClick={() => setNotifOpen((o) => !o)}
+                  className="relative inline-flex items-center justify-center p-2 rounded-xl text-gray-600 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                  data-testid="nav-notifications"
+                  aria-label={t("notifications")}
+                >
+                  <Bell size={18} />
+                  {unreadCount > 0 && (
+                    <span
+                      className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center"
+                      data-testid="notifications-badge"
+                    >
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div
+                    className="absolute end-0 mt-2 w-80 bg-white rounded-2xl border border-gray-200 shadow-lg p-3 z-50"
+                    data-testid="notifications-dropdown"
+                  >
+                    <div className="flex items-center justify-between px-2 pb-2 border-b border-gray-100">
+                      <span className="text-sm font-semibold text-gray-900">{t("notifications")}</span>
+                      {unreadCount > 0 && (
+                        <button
+                          onClick={markAllRead}
+                          className="text-xs text-rose-600 hover:underline"
+                          data-testid="notifications-mark-all"
+                        >
+                          {t("mark_all_read")}
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
+                      {notifications.length === 0 ? (
+                        <p className="text-xs text-gray-400 text-center py-6">{t("no_notifications")}</p>
+                      ) : (
+                        notifications.map((n) => (
+                          <button
+                            key={n.id}
+                            onClick={() => openNotification(n)}
+                            className={`w-full text-start px-2 py-2.5 rounded-lg hover:bg-gray-50 transition-colors ${
+                              !n.read_at ? "bg-rose-50/50" : ""
+                            }`}
+                            data-testid={`notification-${n.id}`}
+                          >
+                            <p className="text-xs text-gray-800 leading-relaxed">
+                              {lang === "ar" ? n.data?.message_ar : n.data?.message_en || n.data?.message_ar}
+                            </p>
+                            <span className="text-[11px] text-gray-400 mt-1 block">
+                              {new Date(n.created_at).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US")}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               <Link
                 to={roleHome(user.role)}
                 className="hidden md:inline-flex items-center gap-2 px-3 py-2 text-sm rounded-xl text-gray-700 hover:text-rose-600 hover:bg-rose-50"
@@ -107,6 +219,8 @@ export function Sidebar({ items }) {
 
 export function DashboardLayout({ children, role }) {
   const { t } = useLang();
+  const { user } = useAuth();
+  const termsItem = { to: "/terms", icon: <FileText size={18} />, label: t("terms_and_conditions"), key: "terms" };
   const items =
     role === "admin"
       ? [
@@ -116,28 +230,49 @@ export function DashboardLayout({ children, role }) {
           { to: "/admin/requests", icon: <Inbox size={18} />, label: t("admin_requests"), key: "r" },
           { to: "/admin/deliveries", icon: <Truck size={18} />, label: t("admin_deliveries"), key: "d" },
           { to: "/admin/analytics", icon: <Activity size={18} />, label: t("admin_analytics"), key: "a" },
+          termsItem,
         ]
       : role === "restaurant"
       ? [
           { to: "/restaurant", end: true, icon: <LayoutDashboard size={18} />, label: t("dashboard"), key: "dash" },
           { to: "/restaurant/listings", icon: <Package size={18} />, label: t("my_listings"), key: "listings" },
           { to: "/restaurant/requests", icon: <Inbox size={18} />, label: t("requests_inbox"), key: "requests" },
+          termsItem,
         ]
       : role === "volunteer"
       ? [
           { to: "/volunteer", end: true, icon: <Truck size={18} />, label: t("available_deliveries"), key: "avail" },
           { to: "/volunteer/mine", icon: <Package size={18} />, label: t("deliveries"), key: "mine" },
+          termsItem,
         ]
       : [
           { to: "/browse", end: true, icon: <Search size={18} />, label: t("browse"), key: "browse" },
           { to: "/my-requests", icon: <Inbox size={18} />, label: t("my_requests"), key: "mine" },
+          termsItem,
         ];
   return (
     <div className="min-h-screen bg-gray-50">
       <Topbar />
       <div className="max-w-7xl mx-auto flex">
         <Sidebar items={items} />
-        <main className="flex-1 p-6 md:p-8">{children}</main>
+        <main className="flex-1 p-6 md:p-8">
+          {user?.has_outdated_terms && !user?.needs_terms_acceptance && (
+            <div
+              className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-900"
+              data-testid="terms-notice-banner"
+            >
+              <span>{t("terms_update_notice_banner")}</span>
+              <Link
+                to="/terms"
+                className="font-semibold text-rose-600 hover:underline"
+                data-testid="terms-notice-link"
+              >
+                {t("review_terms")}
+              </Link>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );
