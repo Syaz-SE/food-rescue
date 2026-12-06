@@ -1,15 +1,81 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Plus, Edit2, Trash2, Package, Check, X } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
 import { StatusBadge } from "../components/Status";
+import { DonorStatus, donorOrganizationUrl, donorRegistrationPath } from "../components/DonorRegistrationDetails";
 import { EmptyState } from "./Browse";
 import { useLang } from "../context/LangContext";
+import { useAuth } from "../context/AuthContext";
 import { api, formatApiError } from "../lib/api";
 
 const EMPTY_FORM = { title: "", description: "", quantity: "", price: 0, location: "", image_url: "" };
 
 export default function RestaurantDashboard({ tab = "overview" }) {
+  const { t } = useLang();
+  const { user } = useAuth();
+  const [registration, setRegistration] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const reload = () => setAttempt((current) => current + 1);
+
+  useEffect(() => {
+    let request;
+    const load = () => {
+      request?.abort();
+      const current = new AbortController();
+      request = current;
+      api.get(`${donorOrganizationUrl}/status`, { signal: current.signal }).then(({ data }) => {
+        if (!current.signal.aborted) {
+          setRegistration(data);
+          setFailed(false);
+        }
+      }).catch(() => {
+        if (!current.signal.aborted) {
+          setRegistration(null);
+          setFailed(true);
+        }
+      });
+    };
+
+    load();
+    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 15000);
+    window.addEventListener("focus", load);
+    return () => {
+      request?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", load);
+    };
+  }, [attempt, user.id]);
+
+  const canDonate = !!registration?.is_active && !user.needs_terms_acceptance;
+  const statusMessage = registration?.review_status === "approved"
+    ? (registration.is_active ? "donor_approved_notice" : "donor_deactivated_notice")
+    : `donor_${registration?.review_status}_notice`;
+
+  return (
+    <DashboardLayout role="restaurant" donorOperations={canDonate}>
+      {!canDonate && <h1 className="mb-5 text-3xl font-bold text-gray-900">{t("dashboard")}</h1>}
+      {failed && <p role="alert" className="text-rose-700">{t("donor_load_failed")} <button type="button" onClick={reload} className="underline">{t("donor_retry")}</button></p>}
+      {!registration && !failed && <p role="status" className="text-gray-600">{t("donor_loading")}</p>}
+      {registration && (
+        <section className={`mb-6 space-y-3 rounded-2xl border p-4 ${registration.is_active ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+          <DonorStatus registration={registration} />
+          <p className="text-sm text-gray-900" role="status">{t(statusMessage)}</p>
+          <div className="flex flex-wrap gap-4 text-sm font-medium text-rose-700">
+            <Link to={donorRegistrationPath} className="underline">{t(registration.review_status === "incomplete" ? "donor_finish_registration" : "donor_view_registration")}</Link>
+            {user.needs_terms_acceptance && <Link to="/terms" className="underline">{t("review_terms")}</Link>}
+            <button type="button" onClick={reload} className="underline">{t("donor_refresh_status")}</button>
+          </div>
+        </section>
+      )}
+      {canDonate && <RestaurantOperations tab={tab} onAccessDenied={() => { setRegistration(null); reload(); }} />}
+    </DashboardLayout>
+  );
+}
+
+function RestaurantOperations({ tab, onAccessDenied }) {
   const { t } = useLang();
   const [foods, setFoods] = useState([]);
   const [reqs, setReqs] = useState([]);
@@ -18,19 +84,30 @@ export default function RestaurantDashboard({ tab = "overview" }) {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  const load = async () => {
-    const [f, r, s] = await Promise.all([
-      api.get("/food/mine"),
-      api.get("/requests/restaurant"),
-      api.get("/stats/restaurant"),
-    ]);
-    setFoods(f.data);
-    setReqs(r.data);
-    setStats(s.data);
+  const handleError = (error) => {
+    if (error.response?.data?.code === "DONOR_INACTIVE") onAccessDenied();
+    else toast.error(formatApiError(error.response?.data?.detail));
+  };
+
+  const load = async (signal) => {
+    try {
+      const [f, r, s] = await Promise.all([
+        api.get("/food/mine", { signal }),
+        api.get("/requests/restaurant", { signal }),
+        api.get("/stats/restaurant", { signal }),
+      ]);
+      setFoods(f.data);
+      setReqs(r.data);
+      setStats(s.data);
+    } catch (error) {
+      if (!signal?.aborted) handleError(error);
+    }
   };
 
   useEffect(() => {
-    load();
+    const request = new AbortController();
+    load(request.signal);
+    return () => request.abort();
   }, []);
 
   const submit = async (e) => {
@@ -48,15 +125,19 @@ export default function RestaurantDashboard({ tab = "overview" }) {
       setForm(EMPTY_FORM);
       load();
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      handleError(err);
     }
   };
 
   const del = async (id) => {
     if (!window.confirm("Delete this listing?")) return;
-    await api.delete(`/food/${id}`);
-    toast.success("Deleted");
-    load();
+    try {
+      await api.delete(`/food/${id}`);
+      toast.success("Deleted");
+      load();
+    } catch (error) {
+      handleError(error);
+    }
   };
 
   const edit = (f) => {
@@ -74,12 +155,12 @@ export default function RestaurantDashboard({ tab = "overview" }) {
       toast.success(action === "accept" ? "Accepted" : "Rejected");
       load();
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      handleError(err);
     }
   };
 
   return (
-    <DashboardLayout role="restaurant">
+    <>
       <div className="flex items-center justify-between gap-4 mb-8">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("dashboard")}</h1>
@@ -214,7 +295,7 @@ export default function RestaurantDashboard({ tab = "overview" }) {
           </form>
         </Modal>
       )}
-    </DashboardLayout>
+    </>
   );
 }
 

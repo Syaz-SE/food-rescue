@@ -23,6 +23,7 @@ abstract class TestCase extends BaseTestCase
             ],
             'session.driver' => 'array',
             'cache.default' => 'array',
+            'cache.limiter' => 'array',
             'logging.default' => 'errorlog',
             'queue.default' => 'sync',
             'terms.require_reacceptance' => false,
@@ -41,6 +42,19 @@ abstract class TestCase extends BaseTestCase
             'role' => $role,
             'terms_version' => config('terms.current_version'),
         ])->refresh();
+    }
+
+    protected function approvedOrganization(User $donor): void
+    {
+        $donor->donorOrganization()->forceCreate([
+            'org_name' => 'Regression bakery', 'donor_type' => 'bakery',
+            'commercial_lic' => 'REG-100', 'address' => 'Main Street',
+            'latitude' => 24, 'longitude' => 46,
+            'contact_person' => 'Test Contact', 'national_id' => '1234567890', 'phone_number' => '123456789',
+            'registration_document_path' => 'test/registration.pdf',
+            'identity_front_path' => 'test/front.png', 'identity_back_path' => 'test/back.png',
+            'review_status' => 'approved', 'is_active' => true,
+        ]);
     }
 
     protected function requested(string $method, string $path, array $data = [], ?string $token = null): TestResponse

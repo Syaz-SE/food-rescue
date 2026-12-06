@@ -40,6 +40,11 @@ class User extends Authenticatable
         return $this->hasMany(Food::class);
     }
 
+    public function donorOrganization()
+    {
+        return $this->hasOne(DonorOrganization::class);
+    }
+
     public function requests()
     {
         return $this->hasMany(FoodRequest::class, 'beneficiary_id');

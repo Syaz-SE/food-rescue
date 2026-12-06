@@ -55,6 +55,10 @@ export default function Register() {
     try {
       const u = await register(form);
       clearRegisterDraft();
+      if (!u) {
+        navigate("/donor/registration", { replace: true });
+        return;
+      }
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {

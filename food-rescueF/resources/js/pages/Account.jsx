@@ -1,6 +1,8 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { DashboardLayout } from "../components/Layout";
+import { donorRegistrationPath } from "../components/DonorRegistrationDetails";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { api } from "../lib/api";
@@ -24,6 +26,11 @@ export default function Account() {
       <div className="max-w-3xl space-y-6" key={user.id}>
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("my_account")}</h1>
         <ProfileForm user={user} />
+        {user.role === "restaurant" && (
+          <section id="donor-organization" className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+            <Link to={donorRegistrationPath} className="font-medium text-rose-700 underline">{t("donor_view_registration")}</Link>
+          </section>
+        )}
         <PasswordForm />
       </div>
     </DashboardLayout>

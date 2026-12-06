@@ -24,6 +24,9 @@ class AccountTest extends TestCase
     public function test_each_account_can_view_and_update_its_own_permitted_fields(string $role, string $email): void
     {
         $user = $this->user($role, $email);
+        if ($role === 'restaurant') {
+            $this->approvedOrganization($user);
+        }
         $other = $this->user('beneficiary', 'other@example.test');
         $token = $this->login($email, 'original-secret')->assertOk()->json('token');
 
@@ -63,6 +66,9 @@ class AccountTest extends TestCase
     public function test_each_account_can_change_its_password_and_continue_using_its_token(string $role, string $email): void
     {
         $user = $this->user($role, $email);
+        if ($role === 'restaurant') {
+            $this->approvedOrganization($user);
+        }
         $token = $this->login($email, 'original-secret')->assertOk()->json('token');
         $data = [
             'current_password' => 'original-secret',

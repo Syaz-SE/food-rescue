@@ -1,15 +1,19 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { PublicLayout } from "../components/Layout";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { formatApiError } from "../lib/api";
 import { roleHome } from "../components/Layout";
+import { DonorStatus } from "../components/DonorRegistrationDetails";
 
 export default function Login() {
   const { t } = useLang();
   const { login } = useAuth();
+  const { state } = useLocation();
+  const [showConfirmation, setShowConfirmation] = useState(Boolean(state?.submitted));
+  const [registration, setRegistration] = useState(null);
   const navigate = useNavigate();
   const [form, setForm] = useState({ email: "", password: "" });
   const [busy, setBusy] = useState(false);
@@ -17,11 +21,17 @@ export default function Login() {
   const handle = async (e) => {
     e.preventDefault();
     setBusy(true);
+    setShowConfirmation(false);
+    setRegistration(null);
     try {
       const u = await login(form.email, form.password);
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {
+      if (err.response?.status === 403 && err.response.data.registration) {
+        setRegistration(err.response.data.registration);
+        return;
+      }
       toast.error(
         formatApiError(
           err.response?.data?.detail ??
@@ -39,13 +49,21 @@ export default function Login() {
       <div className="max-w-md mx-auto px-6 py-16">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("login_title")}</h1>
         <p className="text-gray-500 mt-2">{t("login_sub")}</p>
+        {showConfirmation && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-4">{t("donor_pending_notice")}</p>}
+        {registration && (
+          <section role="status" className="mt-4 space-y-3 rounded-xl bg-amber-50 p-4">
+            <DonorStatus registration={registration} />
+            <p>{t(registration.review_status === "approved" ? "donor_deactivated_notice" : `donor_${registration.review_status}_notice`)}</p>
+            {registration.can_submit && <Link to="/donor/registration" className="font-medium text-rose-700 underline">{t("donor_finish_registration")}</Link>}
+          </section>
+        )}
         <form onSubmit={handle} className="mt-8 space-y-4" data-testid="login-form">
           <Field label={t("email")}>
             <input
               type="email"
               required
               value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              onChange={(e) => { setRegistration(null); setForm({ ...form, email: e.target.value }); }}
               className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none transition-all"
               data-testid="login-email"
             />
@@ -55,7 +73,7 @@ export default function Login() {
               type="password"
               required
               value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              onChange={(e) => { setRegistration(null); setForm({ ...form, password: e.target.value }); }}
               className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none transition-all"
               data-testid="login-password"
             />
@@ -75,6 +93,7 @@ export default function Login() {
             {t("signup")}
           </Link>
         </p>
+        {!registration?.can_submit && <Link to="/donor/registration" className="mt-4 block text-center text-sm font-medium text-rose-700 underline">{t("donor_resume_application")}</Link>}
         <div className="mt-8 text-xs text-gray-400 bg-gray-50 rounded-xl p-4 border border-gray-100">
           <div className="font-medium text-gray-500 mb-1">Demo accounts</div>
           restaurant@rescue.com · beneficiary@rescue.com · volunteer@rescue.com — password: <code>password123</code>

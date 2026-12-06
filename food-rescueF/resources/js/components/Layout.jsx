@@ -229,7 +229,7 @@ export function Sidebar({ items }) {
   );
 }
 
-export function DashboardLayout({ children, role }) {
+export function DashboardLayout({ children, role, donorOperations = false }) {
   const { t } = useLang();
   const { user } = useAuth();
   const termsItem = { to: "/terms", icon: <FileText size={18} />, label: t("terms_and_conditions"), key: "terms" };
@@ -238,6 +238,7 @@ export function DashboardLayout({ children, role }) {
       ? [
           { to: "/admin", end: true, icon: <LayoutDashboard size={18} />, label: t("admin_overview"), key: "ov" },
           { to: "/admin/users", icon: <Users size={18} />, label: t("admin_users"), key: "u" },
+          { to: "/admin/donors", icon: <Utensils size={18} />, label: t("admin_donors"), key: "donors" },
           { to: "/admin/foods", icon: <Package size={18} />, label: t("admin_foods"), key: "f" },
           { to: "/admin/requests", icon: <Inbox size={18} />, label: t("admin_requests"), key: "r" },
           { to: "/admin/deliveries", icon: <Truck size={18} />, label: t("admin_deliveries"), key: "d" },
@@ -247,8 +248,11 @@ export function DashboardLayout({ children, role }) {
       : role === "restaurant"
       ? [
           { to: "/restaurant", end: true, icon: <LayoutDashboard size={18} />, label: t("dashboard"), key: "dash" },
-          { to: "/restaurant/listings", icon: <Package size={18} />, label: t("my_listings"), key: "listings" },
-          { to: "/restaurant/requests", icon: <Inbox size={18} />, label: t("requests_inbox"), key: "requests" },
+          { to: "/restaurant/registration", icon: <FileText size={18} />, label: t("donor_view_registration"), key: "registration" },
+          ...(donorOperations ? [
+            { to: "/restaurant/listings", icon: <Package size={18} />, label: t("my_listings"), key: "listings" },
+            { to: "/restaurant/requests", icon: <Inbox size={18} />, label: t("requests_inbox"), key: "requests" },
+          ] : []),
           termsItem,
         ]
       : role === "volunteer"
@@ -267,7 +271,7 @@ export function DashboardLayout({ children, role }) {
       <Topbar />
       <div className="max-w-7xl mx-auto flex">
         <Sidebar items={items} />
-        <main className="flex-1 p-6 md:p-8">
+        <main className="min-w-0 flex-1 p-6 md:p-8">
           {user?.has_outdated_terms && !user?.needs_terms_acceptance && (
             <div
               className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-900"

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Tests\TestCase;
 
 class PlatformRegressionTest extends TestCase
@@ -9,7 +10,10 @@ class PlatformRegressionTest extends TestCase
     public function test_role_workflow_and_account_updates_preserve_existing_relationships(): void
     {
         $adminToken = $this->login('admin@example.test', 'initial-admin-secret')->assertOk()->json('token');
-        $donorToken = $this->registerRole('restaurant');
+        $this->requested('POST', '/auth/register', $this->registration('restaurant'))->assertCreated()->assertJsonMissingPath('token');
+        $donor = User::where('email', 'restaurant@registration.example.test')->firstOrFail();
+        $this->approvedOrganization($donor);
+        $donorToken = $this->login($donor->email, 'registration-secret')->assertOk()->json('token');
         $beneficiaryToken = $this->registerRole('beneficiary');
         $volunteerToken = $this->registerRole('volunteer');
 
@@ -110,6 +114,19 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/requests/mine', [], $token)->assertOk();
         $this->requested('GET', '/admin/terms/outdated-users', [], $adminToken)->assertOk()
             ->assertJsonPath('outdated_count', 1);
+    }
+
+    public function test_individual_and_association_beneficiaries_can_register_and_sign_in_immediately(): void
+    {
+        foreach (['individual', 'association'] as $beneficiary) {
+            $registration = array_replace($this->registration('beneficiary'), [
+                'name' => ucfirst($beneficiary).' beneficiary', 'email' => $beneficiary.'@example.test',
+            ]);
+            $token = $this->requested('POST', '/auth/register', $registration)->assertCreated()
+                ->assertJsonPath('user.role', 'beneficiary')->json('token');
+            $this->requested('GET', '/auth/me', [], $token)->assertOk()->assertJsonPath('email', $registration['email']);
+            $this->login($registration['email'], $registration['password'])->assertOk()->assertJsonPath('user.role', 'beneficiary');
+        }
     }
 
     private function registerRole(string $role): string

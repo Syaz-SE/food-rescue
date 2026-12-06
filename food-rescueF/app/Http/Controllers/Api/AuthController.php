@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Models\DonorOrganization;
 use App\Models\User;
 use App\Services\TermsService;
 use Illuminate\Http\Request;
@@ -45,6 +46,10 @@ class AuthController extends Controller
 
             return $user->fresh();
         });
+
+        if ($user->role === 'restaurant') {
+            return response()->json(['registration' => DonorOrganization::registration(null)], 201);
+        }
 
         $token = $user->createToken('api-token')->plainTextToken;
         return response()->json([
@@ -92,6 +97,35 @@ class AuthController extends Controller
             return response()->json(['detail' => 'Forbidden'], 403);
         }
 
+        if ($user->role === 'restaurant') {
+            return DB::transaction(function () use ($user, $email) {
+                $donor = User::whereKey($user->id)->lockForUpdate()->first();
+                if (!$donor || $donor->is_deleted || $donor->role !== 'restaurant' || strtolower($donor->email) !== $email
+                    || $donor->password !== $user->password) {
+                    return response()->json(['detail' => 'Invalid email or password'], 401);
+                }
+                $organization = $donor->donorOrganization()->first();
+                if (!$organization?->canDonate()) {
+                    $registration = DonorOrganization::registration($organization);
+                    $detail = match ($registration['review_status']) {
+                        DonorOrganization::PENDING => 'Your registration is awaiting administrative approval.',
+                        DonorOrganization::REJECTED => 'Your registration was rejected. Correct it and resubmit for review.',
+                        DonorOrganization::APPROVED => 'Your donor account has been deactivated.',
+                        default => 'Complete your donor registration before signing in.',
+                    };
+                    return response()->json(['detail' => $detail, 'registration' => $registration], 403,
+                        ['Cache-Control' => 'private, no-store']);
+                }
+
+                return $this->authenticated($donor);
+            });
+        }
+
+        return $this->authenticated($user);
+    }
+
+    private function authenticated(User $user)
+    {
         $token = $user->createToken($user->isAdmin() ? 'admin-token' : 'api-token')->plainTextToken;
         return response()->json([
             'user' => new UserResource($user),

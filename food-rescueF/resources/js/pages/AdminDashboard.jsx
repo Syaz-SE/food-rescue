@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Trash2, Users, Utensils, Truck, Activity, Inbox, CheckCircle2, Recycle, Package } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
@@ -68,6 +69,7 @@ export default function AdminDashboard({ tab = "overview" }) {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("admin_dashboard")}</h1>
         <p className="text-gray-500 mt-1">{t(`admin_${tab}`)}</p>
+        <Link to="/admin/donors" className="mt-2 inline-block text-sm font-medium text-rose-700 underline lg:hidden">{t("admin_donors")}</Link>
       </div>
 
       {loading ? (

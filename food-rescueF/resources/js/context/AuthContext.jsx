@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 
 const AuthContext = createContext(null);
@@ -6,6 +6,25 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const pendingApplication = useRef(null);
+
+  const clearSession = () => {
+    localStorage.removeItem("token");
+    setUser(null);
+  };
+
+  useEffect(() => {
+    if (user?.role !== "restaurant") return;
+    const interceptor = api.interceptors.response.use(undefined, (error) => {
+      const token = localStorage.getItem("token");
+      if (token && error.config?.headers?.Authorization === `Bearer ${token}` &&
+          (error.response?.status === 401 || error.response?.data?.code === "DONOR_INACTIVE")) {
+        clearSession();
+      }
+      return Promise.reject(error);
+    });
+    return () => api.interceptors.response.eject(interceptor);
+  }, [user?.role]);
 
   const refresh = async () => {
     if (!localStorage.getItem("token")) {
@@ -37,6 +56,14 @@ export function AuthProvider({ children }) {
 
   const register = async (payload) => {
     const { data } = await api.post("/auth/register", payload);
+    if (data.registration) {
+      clearSession();
+      pendingApplication.current = {
+        credentials: { email: payload.email, password: payload.password },
+        data: { registration: data.registration, organization: null },
+      };
+      return null;
+    }
     localStorage.setItem("token", data.token);
     setUser(data.user);
     return data.user;
@@ -57,7 +84,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh, updateProfile }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh, updateProfile, pendingApplication, clearSession }}>
       {children}
     </AuthContext.Provider>
   );

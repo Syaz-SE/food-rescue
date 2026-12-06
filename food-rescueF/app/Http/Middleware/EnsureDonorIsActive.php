@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Models\User;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
+
+class EnsureDonorIsActive
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        if ($request->user()->role !== 'restaurant') {
+            return $next($request);
+        }
+
+        // The organization service locks the owner itself and cleans up uploads if its transaction fails.
+        if ($request->isMethodSafe() || $request->routeIs('donor.organization.store')) {
+            return $this->authorized($request->user(), $request, $next);
+        }
+
+        return DB::transaction(function () use ($request, $next) {
+            // Serialize protected writes with registration submissions and administrator decisions.
+            $donor = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+
+            return $this->authorized($donor, $request, $next);
+        });
+    }
+
+    private function authorized(User $user, Request $request, Closure $next): Response
+    {
+        if ($user->is_deleted || $user->role !== 'restaurant' || !$user->donorOrganization()->first()?->canDonate()) {
+            return response()->json([
+                'detail' => 'An approved and active donor account is required.',
+                'code' => 'DONOR_INACTIVE',
+            ], 403);
+        }
+
+        return $next($request);
+    }
+}

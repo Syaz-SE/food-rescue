@@ -2,23 +2,30 @@
 
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AdminDonorController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DeliveryController;
+use App\Http\Controllers\Api\DonorOrganizationController;
 use App\Http\Controllers\Api\FoodController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\RequestController;
 use App\Http\Controllers\Api\TermsController;
+use App\Services\DonorOrganizationService;
 use Illuminate\Support\Facades\Route;
 
 // Public
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::middleware('throttle:20,1')->prefix('donor/registration')->group(function () {
+    Route::post('/access', [DonorOrganizationController::class, 'applicantDetails']);
+    Route::post('/', [DonorOrganizationController::class, 'submitApplication']);
+});
 Route::get('/food', [FoodController::class, 'index']);
 Route::get('/food/{id}', [FoodController::class, 'show'])->whereNumber('id');
 Route::get('/terms/current', [TermsController::class, 'current']);
 
 // Authenticated (Sanctum)
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::patch('/auth/me', [AccountController::class, 'update']);
     Route::put('/auth/password', [AccountController::class, 'changePassword']);
@@ -30,6 +37,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+
+    // Private organization details in the donor's personal account.
+    Route::middleware('role:restaurant')->prefix('donor/organization')->group(function () {
+        Route::get('/', [DonorOrganizationController::class, 'show']);
+        Route::get('/status', [DonorOrganizationController::class, 'status']);
+        Route::post('/', [DonorOrganizationController::class, 'store'])->name('donor.organization.store');
+        Route::get('/documents/{document}', [DonorOrganizationController::class, 'download'])
+            ->whereIn('document', DonorOrganizationService::DOCUMENTS);
+    });
 
     // Restaurant
     Route::middleware(['role:restaurant', 'terms.accepted'])->group(function () {
@@ -59,6 +75,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Admin
     Route::middleware('role:admin')->prefix('admin')->group(function () {
+        Route::get('/donors', [AdminDonorController::class, 'index']);
+        Route::get('/donors/{id}', [AdminDonorController::class, 'show'])->whereNumber('id');
+        Route::get('/donors/{id}/documents/{document}', [AdminDonorController::class, 'download'])
+            ->whereNumber('id')->whereIn('document', DonorOrganizationService::DOCUMENTS);
+        Route::patch('/donors/{id}/review', [AdminDonorController::class, 'review'])->whereNumber('id');
+        Route::patch('/donors/{id}/activation', [AdminDonorController::class, 'activation'])->whereNumber('id');
         Route::get('/stats/overview', [AdminController::class, 'overview']);
         Route::get('/users', [AdminController::class, 'users']);
         Route::delete('/users/{id}', [AdminController::class, 'deleteUser']);
