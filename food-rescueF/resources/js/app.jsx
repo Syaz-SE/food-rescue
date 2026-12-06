@@ -17,6 +17,7 @@ import RestaurantDashboard from "./pages/RestaurantDashboard";
 import VolunteerDashboard from "./pages/VolunteerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 import Terms from "./pages/Terms";
+import Account from "./pages/Account";
 
 function App() {
   return (
@@ -29,6 +30,7 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/terms" element={<Terms />} />
+            <Route path="/account" element={<Protected allowOutdatedTerms><Account /></Protected>} />
 
             <Route path="/browse" element={<Protected roles={["beneficiary"]}><Browse /></Protected>} />
             <Route path="/food/:id" element={<Protected><FoodDetails /></Protected>} />

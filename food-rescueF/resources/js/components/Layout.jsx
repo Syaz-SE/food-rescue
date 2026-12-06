@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { Globe, LogOut, Utensils, LayoutDashboard, Package, Inbox, Truck, Search, UserCircle2, Users, Activity, FileText, Bell } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -12,23 +12,29 @@ export function Topbar() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const notificationRequest = useRef(null);
+  const userId = user?.id;
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setNotifications([]);
       setUnreadCount(0);
       return;
     }
+    const request = new AbortController();
+    notificationRequest.current = request;
     api
-      .get("/notifications")
+      .get("/notifications", { signal: request.signal })
       .then(({ data }) => {
         setNotifications(data.notifications || []);
         setUnreadCount(data.unread_count || 0);
       })
       .catch(() => {});
-  }, [user]);
+    return () => request.abort();
+  }, [userId]);
 
   const handleLogout = async () => {
+    notificationRequest.current?.abort();
     await logout();
     navigate("/");
   };
@@ -59,7 +65,7 @@ export function Topbar() {
 
   return (
     <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-gray-200">
-      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
         <Link to="/" className="flex items-center gap-2" data-testid="nav-home">
           <div className="w-9 h-9 rounded-xl bg-rose-500 flex items-center justify-center text-white">
             <Utensils size={18} />
@@ -68,7 +74,7 @@ export function Topbar() {
             {t("app_name")}
           </span>
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           <Link
             to="/terms"
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-gray-600 hover:text-rose-600 hover:bg-rose-50 transition-colors text-sm font-medium"
@@ -157,16 +163,22 @@ export function Topbar() {
               >
                 <LayoutDashboard size={16} /> {t("dashboard")}
               </Link>
-              <div className="hidden md:flex items-center gap-2 px-3 py-2 text-sm text-gray-600">
+              <Link
+                to="/account"
+                className="inline-flex items-center gap-2 px-2 sm:px-3 py-2 rounded-xl text-sm text-gray-600 hover:text-rose-600 hover:bg-rose-50"
+                aria-label={t("my_account")}
+                data-testid="nav-account"
+              >
                 <UserCircle2 size={18} />
-                <span data-testid="nav-user-name">{user.name}</span>
-              </div>
+                <span className="hidden md:inline max-w-40 truncate" data-testid="nav-user-name">{user.name}</span>
+              </Link>
               <button
                 onClick={handleLogout}
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-gray-600 hover:text-rose-600 hover:bg-rose-50 text-sm"
                 data-testid="nav-logout"
+                aria-label={t("logout")}
               >
-                <LogOut size={16} /> {t("logout")}
+                <LogOut size={16} /> <span className="hidden sm:inline">{t("logout")}</span>
               </button>
             </>
           ) : (

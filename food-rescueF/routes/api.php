@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DeliveryController;
@@ -19,6 +20,8 @@ Route::get('/terms/current', [TermsController::class, 'current']);
 // Authenticated (Sanctum)
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::patch('/auth/me', [AccountController::class, 'update']);
+    Route::put('/auth/password', [AccountController::class, 'changePassword']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
 
     // Terms & Notifications (always accessible even when re-acceptance is required)

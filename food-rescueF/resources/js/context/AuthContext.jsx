@@ -50,8 +50,14 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateProfile = async (profile) => {
+    const { data } = await api.patch("/auth/me", profile);
+    setUser((current) => current?.id === data.id ? data : current);
+    return data;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );
