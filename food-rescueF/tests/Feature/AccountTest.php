@@ -159,8 +159,8 @@ class AccountTest extends TestCase
         $new = 'changed-admin-secret';
         $this->requested('POST', '/auth/register', [
             'name' => 'Public account', 'email' => strtoupper($email), 'role' => 'beneficiary',
-            'password' => $initial, 'password_confirmation' => $initial, 'terms_accepted' => true,
-        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+            'password' => $initial, 'password_confirmation' => $initial,
+        ] + $this->policyConsent())->assertUnprocessable()->assertJsonValidationErrors('email');
         $token = $this->login($email, $initial)->assertOk()->assertJsonPath('user.role', 'admin')->json('token');
         $this->requested('PUT', '/auth/password', [
             'current_password' => $initial, 'password' => $new, 'password_confirmation' => $new,

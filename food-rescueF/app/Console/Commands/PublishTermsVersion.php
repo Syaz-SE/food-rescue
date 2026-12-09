@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\TermsService;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 
 class PublishTermsVersion extends Command
 {
@@ -20,11 +21,16 @@ class PublishTermsVersion extends Command
         $requiresAcceptance = (bool) $this->option('require-acceptance');
         $summary = $this->option('summary');
 
-        $result = $termsService->publishNewVersion(
-            version: $version,
-            requiresAcceptance: $requiresAcceptance,
-            summary: $summary ?: null,
-        );
+        try {
+            $result = $termsService->publishNewVersion(
+                version: $version,
+                requiresAcceptance: $requiresAcceptance,
+                summary: $summary ?: null,
+            );
+        } catch (ValidationException $failure) {
+            $this->error($failure->getMessage());
+            return self::FAILURE;
+        }
 
         $this->info("Published Terms & Conditions version {$result['version']->version}.");
         $this->info("Notified {$result['notified_count']} user(s) on older versions.");

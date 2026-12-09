@@ -14,17 +14,38 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
-    if (user?.role !== "restaurant") return;
+    if (!user) return;
     const interceptor = api.interceptors.response.use(undefined, (error) => {
       const token = localStorage.getItem("token");
+      const status = error.response?.status;
+      const code = error.response?.data?.code;
+      const publicRequest = ["/auth/login", "/donor/registration/access", "/donor/registration",
+        "/beneficiary/registration/access", "/beneficiary/registration"].includes(error.config?.url);
       if (token && error.config?.headers?.Authorization === `Bearer ${token}` &&
-          (error.response?.status === 401 || error.response?.data?.code === "DONOR_INACTIVE")) {
+          ((status === 401 && !publicRequest) || ["DONOR_INACTIVE", "BENEFICIARY_INACTIVE", "ACCOUNT_INACTIVE"].includes(code))) {
         clearSession();
       }
+      if (code === "TERMS_ACCEPTANCE_REQUIRED") checkSession();
       return Promise.reject(error);
     });
-    return () => api.interceptors.response.eject(interceptor);
-  }, [user?.role]);
+    const checkSession = () => {
+      const token = localStorage.getItem("token");
+      if (token) {
+        api.get("/auth/me").then(({ data }) => {
+          if (localStorage.getItem("token") === token) {
+            setUser((current) => current?.current_terms_version !== data.current_terms_version ||
+              current?.needs_terms_acceptance !== data.needs_terms_acceptance ||
+              current?.has_outdated_terms !== data.has_outdated_terms ? data : current);
+          }
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener("focus", checkSession);
+    return () => {
+      api.interceptors.response.eject(interceptor);
+      window.removeEventListener("focus", checkSession);
+    };
+  }, [user]);
 
   const refresh = async () => {
     if (!localStorage.getItem("token")) {
@@ -59,8 +80,12 @@ export function AuthProvider({ children }) {
     if (data.registration) {
       clearSession();
       pendingApplication.current = {
+        role: payload.role,
         credentials: { email: payload.email, password: payload.password },
-        data: { registration: data.registration, organization: null },
+        data: {
+          registration: data.registration, organization: null,
+          profile: payload.role === "beneficiary" ? { full_name: payload.name, phone_number: payload.phone } : null,
+        },
       };
       return null;
     }

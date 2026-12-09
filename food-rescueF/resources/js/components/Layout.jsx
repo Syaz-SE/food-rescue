@@ -239,6 +239,7 @@ export function DashboardLayout({ children, role, donorOperations = false }) {
           { to: "/admin", end: true, icon: <LayoutDashboard size={18} />, label: t("admin_overview"), key: "ov" },
           { to: "/admin/users", icon: <Users size={18} />, label: t("admin_users"), key: "u" },
           { to: "/admin/donors", icon: <Utensils size={18} />, label: t("admin_donors"), key: "donors" },
+          { to: "/admin/beneficiaries", icon: <Users size={18} />, label: t("admin_beneficiaries"), key: "beneficiaries" },
           { to: "/admin/foods", icon: <Package size={18} />, label: t("admin_foods"), key: "f" },
           { to: "/admin/requests", icon: <Inbox size={18} />, label: t("admin_requests"), key: "r" },
           { to: "/admin/deliveries", icon: <Truck size={18} />, label: t("admin_deliveries"), key: "d" },

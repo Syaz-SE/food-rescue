@@ -1,0 +1,128 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Beneficiary;
+use App\Models\User;
+use App\Services\BeneficiaryRegistrationService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class AdminBeneficiaryController extends Controller
+{
+    public function index(Request $request)
+    {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'type' => ['nullable', Rule::in([Beneficiary::INDIVIDUAL, Beneficiary::ASSOCIATION])],
+            'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'review_status' => ['nullable', Rule::in([Beneficiary::INCOMPLETE, Beneficiary::PENDING, Beneficiary::APPROVED, Beneficiary::REJECTED, Beneficiary::LEGACY])],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        $users = $this->beneficiaries();
+        if (($search = $filters['search'] ?? '') !== '') {
+            $term = '%'.strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $users->where(fn (Builder $query) => $query
+                ->whereRaw("LOWER(full_name) LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$term])
+                ->orWhereHas('beneficiary', fn (Builder $profile) => $profile
+                    ->whereRaw("LOWER(org_name) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(full_name) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(contact_person) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("phone_number LIKE ? ESCAPE '!'", [$term])));
+        }
+        if (isset($filters['type'])) {
+            $users->whereHas('beneficiary', fn (Builder $profile) => $profile->where('beneficiary_type', $filters['type']));
+        }
+        if (isset($filters['status'])) {
+            $active = fn (Builder $query) => $query->whereNull('users.deleted_at')->where('is_deleted', false)
+                ->whereDoesntHave('beneficiary', fn (Builder $profile) => $profile->blocksAccess());
+            $filters['status'] === 'active' ? $users->where($active) : $users->whereNot($active);
+        }
+        $review = $filters['review_status'] ?? null;
+        if ($review === Beneficiary::LEGACY) {
+            $users->whereDoesntHave('beneficiary', fn (Builder $profile) => $profile->whereNotNull('review_status')
+                ->orWhere('beneficiary_type', Beneficiary::ASSOCIATION));
+        } elseif ($review !== null) {
+            $users->whereHas('beneficiary', function (Builder $profile) use ($review) {
+                $profile->where('review_status', $review);
+                if ($review === Beneficiary::INCOMPLETE) {
+                    $profile->orWhere(fn (Builder $legacy) => $legacy->whereNull('review_status')
+                        ->where('beneficiary_type', Beneficiary::ASSOCIATION));
+                }
+            });
+        }
+
+        return $this->privateJson($users->latest()->orderByDesc('id')->paginate(25)->through($this->summary(...))->toArray());
+    }
+
+    public function show(int $id, BeneficiaryRegistrationService $service)
+    {
+        $user = $this->beneficiaries()->findOrFail($id);
+        $profile = $user->beneficiary;
+        $summary = $this->summary($user);
+        $summary['registration']['reason'] = $profile?->status_reason;
+
+        return $this->privateJson($summary + [
+            'phone_number' => $profile?->phone_number ?? $user->phone,
+            'profile' => $profile?->only([...BeneficiaryRegistrationService::PROFILE_FIELDS, 'national_id', 'is_verified', 'reviewed_by']),
+            'documents' => $profile ? $service->documents($profile) : [],
+        ]);
+    }
+
+    public function document(Request $request, int $id, string $document, BeneficiaryRegistrationService $service)
+    {
+        $data = $request->validate(['version' => ['sometimes', 'integer', 'min:0']]);
+        $profile = $this->beneficiaries()->findOrFail($id)->beneficiary;
+        abort_if(isset($data['version']) && $profile?->workflow_version !== (int) $data['version'], 409);
+
+        return $service->download($profile, $document);
+    }
+
+    public function review(Request $request, int $id, BeneficiaryRegistrationService $service)
+    {
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['approve', 'reject'])],
+            'reason' => ['required_if:decision,reject', 'nullable', 'string', 'max:1000'],
+            'version' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $service->review($id, (int) $data['version'], $data['decision'] === 'approve', $data['reason'] ?? null, $request->user());
+
+        return $this->show($id, $service);
+    }
+
+    private function beneficiaries(): Builder
+    {
+        return User::withTrashed()->where('role', 'beneficiary')->with('beneficiary');
+    }
+
+    private function summary(User $user): array
+    {
+        $profile = $user->beneficiary;
+        $registration = ($profile ?? new Beneficiary)->registration();
+        unset($registration['reason']);
+        $allowed = !$user->is_deleted && !$user->trashed();
+        $registration['is_active'] = $allowed && !$profile?->blocksAccess();
+
+        return [
+            'id' => $user->id,
+            'name' => $profile?->org_name ?? $profile?->full_name ?? $user->full_name,
+            'account_name' => $user->full_name,
+            'beneficiary_type' => $profile?->beneficiary_type,
+            'phone_number' => $profile?->phone_number ?? $user->phone,
+            'address' => $profile?->address,
+            'created_at' => $user->created_at?->toIso8601String(),
+            'registration' => $registration,
+            'can_review' => $allowed && $profile?->review_status === Beneficiary::PENDING,
+        ];
+    }
+
+    private function privateJson(array $data)
+    {
+        return response()->json($data, headers: ['Cache-Control' => 'private, no-store']);
+    }
+}

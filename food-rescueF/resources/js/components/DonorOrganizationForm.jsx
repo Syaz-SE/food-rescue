@@ -246,7 +246,7 @@ function DetailField({ field, nameOnForm, value, onChange, invalid }) {
   );
 }
 
-function DocumentField({ name, identity, file, onChange, uploaded, allowDownload, invalid }) {
+export function DocumentField({ name, identity, file, onChange, uploaded, allowDownload, invalid }) {
   const { t } = useLang();
   const [preview, setPreview] = useState(null);
   const label = t(`donor_${name}`);

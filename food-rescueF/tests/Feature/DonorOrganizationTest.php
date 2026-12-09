@@ -283,9 +283,9 @@ class DonorOrganizationTest extends TestCase
         $email = 'reviewed-donor@example.test';
         $password = 'registration-secret';
         $signedUp = $this->requested('POST', '/auth/register', [
-            'name' => 'Account name', 'email' => $email, 'role' => 'restaurant', 'terms_accepted' => true,
+            'name' => 'Account name', 'email' => $email, 'role' => 'restaurant',
             'password' => $password, 'password_confirmation' => $password,
-        ])->assertCreated();
+        ] + $this->policyConsent())->assertCreated();
         $signedUp->assertJsonMissingPath('token')->assertJsonMissingPath('user')->assertJsonPath('registration.review_status', 'incomplete');
         $donor = User::where('email', $email)->firstOrFail();
         $id = $donor->id;

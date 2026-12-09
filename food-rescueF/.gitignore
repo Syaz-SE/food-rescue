@@ -6,6 +6,7 @@
 /storage/*.key
 /storage/pail
 /storage/app/private/donor-documents/
+/storage/app/private/beneficiary-documents/
 /.phpunit.cache
 /Homestead.json
 /Homestead.yaml

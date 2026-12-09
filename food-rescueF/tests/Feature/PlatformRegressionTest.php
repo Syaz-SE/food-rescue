@@ -109,31 +109,38 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/notifications', [], $token)->assertOk()->assertJsonPath('unread_count', 0);
         $this->requested('POST', '/notifications/read-all', [], $otherToken)->assertOk();
 
-        $this->requested('POST', '/terms/accept', ['accepted' => true], $token)->assertOk();
+        $this->requested('POST', '/terms/accept', $this->policyConsent('new-version'), $token)->assertOk();
         $this->requested('GET', '/terms/history', [], $token)->assertOk()->assertJsonCount(2);
         $this->requested('GET', '/requests/mine', [], $token)->assertOk();
         $this->requested('GET', '/admin/terms/outdated-users', [], $adminToken)->assertOk()
             ->assertJsonPath('outdated_count', 1);
     }
 
-    public function test_individual_and_association_beneficiaries_can_register_and_sign_in_immediately(): void
+    public function test_legacy_individual_beneficiary_can_still_sign_in(): void
     {
-        foreach (['individual', 'association'] as $beneficiary) {
-            $registration = array_replace($this->registration('beneficiary'), [
-                'name' => ucfirst($beneficiary).' beneficiary', 'email' => $beneficiary.'@example.test',
-            ]);
-            $token = $this->requested('POST', '/auth/register', $registration)->assertCreated()
-                ->assertJsonPath('user.role', 'beneficiary')->json('token');
-            $this->requested('GET', '/auth/me', [], $token)->assertOk()->assertJsonPath('email', $registration['email']);
-            $this->login($registration['email'], $registration['password'])->assertOk()->assertJsonPath('user.role', 'beneficiary');
-        }
+        $user = $this->user('beneficiary', 'legacy@example.test');
+        $user->beneficiary()->create(['beneficiary_type' => 'individual', 'family_members_count' => 4]);
+        $token = $this->login($user->email, 'original-secret')->assertOk()->assertJsonPath('user.role', 'beneficiary')->json('token');
+        $this->requested('GET', '/auth/me', [], $token)->assertOk()->assertJsonPath('email', $user->email);
     }
 
     private function registerRole(string $role): string
     {
         $registration = $this->registration($role);
-        $response = $this->requested('POST', '/auth/register', $registration)->assertCreated()
-            ->assertJsonPath('user.role', $role);
+        $response = $this->requested('POST', '/auth/register', $registration)->assertCreated();
+        if ($role === 'beneficiary') {
+            $response->assertJsonMissingPath('token');
+            $this->isolateBeneficiaryDocuments();
+            $this->requested('POST', '/beneficiary/registration', [
+                'account_email' => $registration['email'], 'password' => $registration['password'],
+                'version' => 0, 'beneficiary_type' => 'individual', 'full_name' => 'Beneficiary',
+                'address' => 'Main Road', 'phone_number' => '0551234567', 'family_members_count' => 4,
+                'national_id' => '1234567890',
+            ] + $this->beneficiaryIdentityImages())->assertCreated();
+
+            return $this->login($registration['email'], $registration['password'])->assertOk()->json('token');
+        }
+        $response->assertJsonPath('user.role', $role);
         $this->login(strtolower($registration['email']), $registration['password'])->assertOk();
 
         return $response->json('token');
@@ -144,7 +151,6 @@ class PlatformRegressionTest extends TestCase
         return [
             'name' => ucfirst($role), 'email' => strtoupper($role).'@registration.example.test', 'role' => $role,
             'password' => 'registration-secret', 'password_confirmation' => 'registration-secret',
-            'terms_accepted' => true,
-        ];
+        ] + $this->policyConsent();
     }
 }

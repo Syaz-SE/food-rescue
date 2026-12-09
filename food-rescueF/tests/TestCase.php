@@ -3,8 +3,12 @@
 namespace Tests;
 
 use App\Models\User;
+use App\Services\BeneficiaryRegistrationService;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
@@ -71,5 +75,33 @@ abstract class TestCase extends BaseTestCase
     protected function login(string $email, string $password): TestResponse
     {
         return $this->requested('POST', '/auth/login', compact('email', 'password'));
+    }
+
+    protected function policyConsent(?string $version = null): array
+    {
+        return [
+            'terms_accepted' => true,
+            'privacy_policy_accepted' => true,
+            'policy_version' => $version ?? config('terms.current_version'),
+        ];
+    }
+
+    protected function isolateBeneficiaryDocuments(): void
+    {
+        $root = sys_get_temp_dir().DIRECTORY_SEPARATOR.'beneficiary-documents-'.bin2hex(random_bytes(12));
+        mkdir($root, 0700);
+        $disk = BeneficiaryRegistrationService::DISK;
+        Storage::set($disk, Storage::build(array_replace(config('filesystems.disks.'.$disk), ['root' => $root])));
+        $this->beforeApplicationDestroyed(fn () => (new Filesystem)->deleteDirectory($root));
+    }
+
+    protected function beneficiaryIdentityImages(): array
+    {
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE1sAAAAASUVORK5CYII=');
+
+        return [
+            'identity_front' => UploadedFile::fake()->createWithContent('front.png', $image),
+            'identity_back' => UploadedFile::fake()->createWithContent('back.png', $image),
+        ];
     }
 }

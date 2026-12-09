@@ -20,7 +20,7 @@ class TermsController extends Controller
      */
     public function current()
     {
-        return response()->json($this->termsService->currentMetadata());
+        return response()->json($this->termsService->currentMetadata(), headers: ['Cache-Control' => 'no-cache']);
     }
 
     /**
@@ -28,20 +28,14 @@ class TermsController extends Controller
      */
     public function accept(Request $request)
     {
-        $request->validate([
-            'accepted' => ['required', 'accepted'],
-        ]);
+        $data = $request->validate(TermsService::acceptanceRules());
 
         $user = $request->user();
-        $acceptance = $this->termsService->recordAcceptance($user);
+        $acceptance = $this->termsService->recordAcceptance($user, $data['policy_version']);
 
         return response()->json([
             'user' => new UserResource($user->fresh()),
-            'acceptance' => [
-                'id' => $acceptance->id,
-                'terms_version' => $acceptance->terms_version,
-                'accepted_at' => optional($acceptance->accepted_at)->toIso8601String(),
-            ],
+            'acceptance' => $acceptance->policyDetails(),
         ]);
     }
 
@@ -56,11 +50,7 @@ class TermsController extends Controller
                 ->orderByDesc('accepted_at')
                 ->orderByDesc('id')
                 ->get()
-                ->map(fn ($item) => [
-                    'id' => $item->id,
-                    'terms_version' => $item->terms_version,
-                    'accepted_at' => optional($item->accepted_at)->toIso8601String(),
-                ]);
+                ->map(fn ($item) => $item->policyDetails());
 
             return response()->json($items);
         } catch (QueryException $e) {
@@ -99,6 +89,13 @@ class TermsController extends Controller
             'requires_acceptance' => ['sometimes', 'boolean'],
             'summary' => ['nullable', 'string', 'max:1000'],
             'title' => ['nullable', 'string', 'max:255'],
+            'documents' => ['sometimes', 'required', 'array:terms,privacy'],
+            'documents.terms' => ['required_with:documents', 'array', 'list', 'min:1', 'max:25'],
+            'documents.privacy' => ['required_with:documents', 'array', 'list', 'min:1', 'max:25'],
+            'documents.*.*' => ['required', 'array:title,clauses'],
+            'documents.*.*.title' => ['required', 'string', 'max:255'],
+            'documents.*.*.clauses' => ['required', 'array', 'list', 'min:1', 'max:50'],
+            'documents.*.*.clauses.*' => ['required', 'string', 'max:5000'],
         ]);
 
         $result = $this->termsService->publishNewVersion(
@@ -106,6 +103,7 @@ class TermsController extends Controller
             requiresAcceptance: (bool) ($data['requires_acceptance'] ?? false),
             summary: $data['summary'] ?? null,
             title: $data['title'] ?? null,
+            documents: $data['documents'] ?? null,
         );
 
         return response()->json([

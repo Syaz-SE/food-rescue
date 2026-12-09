@@ -1,16 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
-import { Trash2, Users, Utensils, Truck, Activity, Inbox, CheckCircle2, Recycle, Package } from "lucide-react";
+import { Users, Utensils, Truck, Activity, Inbox, CheckCircle2, Recycle, Package } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
 import { StatusBadge } from "../components/Status";
 import { useLang } from "../context/LangContext";
-import { api, formatApiError } from "../lib/api";
+import { api } from "../lib/api";
 
 export default function AdminDashboard({ tab = "overview" }) {
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const [overview, setOverview] = useState(null);
-  const [users, setUsers] = useState([]);
   const [foods, setFoods] = useState([]);
   const [reqs, setReqs] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
@@ -23,9 +21,6 @@ export default function AdminDashboard({ tab = "overview" }) {
       if (tab === "overview") {
         const { data } = await api.get("/admin/stats/overview");
         setOverview(data);
-      } else if (tab === "users") {
-        const { data } = await api.get("/admin/users");
-        setUsers(data);
       } else if (tab === "foods") {
         const { data } = await api.get("/admin/foods");
         setFoods(data);
@@ -53,31 +48,21 @@ export default function AdminDashboard({ tab = "overview" }) {
     // eslint-disable-next-line
   }, [tab]);
 
-  const deleteUser = async (id) => {
-    if (!window.confirm(t("confirm_delete"))) return;
-    try {
-      await api.delete(`/admin/users/${id}`);
-      toast.success(t("user_deleted"));
-      setUsers((u) => u.filter((x) => x.id !== id));
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
-    }
-  };
-
   return (
     <DashboardLayout role="admin">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("admin_dashboard")}</h1>
         <p className="text-gray-500 mt-1">{t(`admin_${tab}`)}</p>
-        <Link to="/admin/donors" className="mt-2 inline-block text-sm font-medium text-rose-700 underline lg:hidden">{t("admin_donors")}</Link>
+        <div className="mt-2 flex flex-wrap gap-4 text-sm font-medium text-rose-700 lg:hidden">
+          <Link to="/admin/donors" className="underline">{t("admin_donors")}</Link>
+          <Link to="/admin/beneficiaries" className="underline">{t("admin_beneficiaries")}</Link>
+        </div>
       </div>
 
       {loading ? (
         <div className="py-20 text-center text-gray-400">...</div>
       ) : tab === "overview" ? (
         overview && <OverviewGrid overview={overview} t={t} />
-      ) : tab === "users" ? (
-        <UsersTable users={users} onDelete={deleteUser} t={t} lang={lang} />
       ) : tab === "foods" ? (
         <FoodsTable foods={foods} t={t} />
       ) : tab === "requests" ? (
@@ -118,65 +103,6 @@ function OverviewGrid({ overview, t }) {
           <div className={`text-3xl font-bold mt-1 ${c.accent ? "text-rose-600" : "text-gray-900"}`}>{c.value}</div>
         </div>
       ))}
-    </div>
-  );
-}
-
-function UsersTable({ users, onDelete, t, lang }) {
-  if (users.length === 0)
-    return <div className="py-20 text-center text-gray-400 bg-white border border-dashed border-gray-200 rounded-2xl">{t("no_users")}</div>;
-  return (
-    <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm" data-testid="users-table">
-      <table className="w-full text-sm">
-        <thead className="bg-gray-50 text-gray-500 uppercase text-xs tracking-wider">
-          <tr>
-            <th className="p-4 text-start">{t("name")}</th>
-            <th className="p-4 text-start">{t("email")}</th>
-            <th className="p-4 text-start">{t("role_label")}</th>
-            <th className="p-4 text-start">{t("status")}</th>
-            <th className="p-4 text-start">{t("joined")}</th>
-            <th className="p-4 text-end">{t("actions")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((u) => (
-            <tr key={u.id} className="border-t border-gray-100 hover:bg-gray-50/50" data-testid={`user-row-${u.id}`}>
-              <td className="p-4 font-medium text-gray-900">{u.name}</td>
-              <td className="p-4 text-gray-600">{u.email}</td>
-              <td className="p-4">
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200">
-                  {t(u.role)}
-                </span>
-              </td>
-              <td className="p-4">
-                {u.is_deleted ? (
-                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-500 border border-gray-200">
-                    Disabled
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    Active
-                  </span>
-                )}
-              </td>
-              <td className="p-4 text-gray-500 text-sm">
-                {new Date(u.created_at).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US")}
-              </td>
-              <td className="p-4 text-end">
-                {!u.is_deleted && (
-                  <button
-                    onClick={() => onDelete(u.id)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 text-sm font-medium"
-                    data-testid={`delete-user-${u.id}`}
-                  >
-                    <Trash2 size={14} /> {t("delete_user")}
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

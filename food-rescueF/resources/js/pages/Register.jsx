@@ -5,7 +5,7 @@ import { Utensils, HeartHandshake, Truck } from "lucide-react";
 import { PublicLayout, roleHome } from "../components/Layout";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
-import { formatApiError } from "../lib/api";
+import { api, formatApiError } from "../lib/api";
 import { clearRegisterDraft, getRegisterDraft, saveRegisterDraft } from "../lib/registerDraft";
 
 const ROLES = [
@@ -31,10 +31,22 @@ export default function Register() {
   const [form, setForm] = useState(() => ({ ...EMPTY_FORM, ...(getRegisterDraft() || {}) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [policyVersion, setPolicyVersion] = useState(null);
+  const [policyLoadError, setPolicyLoadError] = useState(false);
+  const [policyAttempt, setPolicyAttempt] = useState(0);
 
   useEffect(() => {
     saveRegisterDraft(form);
   }, [form]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    setPolicyLoadError(false);
+    api.get("/terms/current", { signal: request.signal })
+      .then(({ data }) => { if (!request.signal.aborted) setPolicyVersion(data.version); })
+      .catch(() => { if (!request.signal.aborted) setPolicyLoadError(true); });
+    return () => request.abort();
+  }, [policyAttempt]);
 
   const handle = async (e) => {
     e.preventDefault();
@@ -45,7 +57,7 @@ export default function Register() {
       toast.error(msg);
       return;
     }
-    if (!form.terms_accepted) {
+    if (!form.terms_accepted || !policyVersion) {
       const msg = t("terms_required_error");
       setError(msg);
       toast.error(msg);
@@ -53,15 +65,22 @@ export default function Register() {
     }
     setBusy(true);
     try {
-      const u = await register(form);
+      const u = await register({ ...form, privacy_policy_accepted: form.terms_accepted, policy_version: policyVersion });
       clearRegisterDraft();
       if (!u) {
-        navigate("/donor/registration", { replace: true });
+        navigate(form.role === "beneficiary" ? "/beneficiary/registration" : "/donor/registration", { replace: true });
         return;
       }
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {
+      if (err.response?.data?.errors?.policy_version) {
+        setForm((current) => ({ ...current, terms_accepted: false }));
+        setPolicyVersion(null);
+        setPolicyAttempt((attempt) => attempt + 1);
+        setError(t("policies_version_changed"));
+        return;
+      }
       const msg =
         formatApiError(
           err.response?.data?.detail ??
@@ -144,36 +163,32 @@ export default function Register() {
             />
           </Field>
 
-          <div
-            dir="rtl"
-            lang="ar"
-            className="rounded-xl border border-gray-200 bg-gray-50/70 p-4"
-            style={{ fontFamily: "Tajawal, Outfit, sans-serif" }}
-          >
+          <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4">
             <label className="flex items-start gap-3 cursor-pointer select-none">
               <input
                 type="checkbox"
+                required
+                disabled={!policyVersion || busy}
                 checked={form.terms_accepted}
+                onInvalid={() => setError(t("terms_required_error"))}
                 onChange={(e) => setForm({ ...form, terms_accepted: e.target.checked })}
                 className="mt-1 h-4 w-4 rounded border-gray-300 text-rose-500 focus:ring-rose-400"
                 data-testid="register-terms-checkbox"
               />
               <span className="text-sm text-gray-800 leading-relaxed">
-                أوافق على{" "}
-                <Link
-                  to="/terms"
-                  state={{ fromRegister: true }}
-                  className="text-rose-600 hover:underline font-semibold"
-                  data-testid="register-terms-link"
-                >
-                  سياسات وشروط استخدام منصة إكرام
-                </Link>
-                . <span className="text-rose-500 font-bold">*</span>
+                {t("policies_agreement")} <span className="text-rose-500 font-bold" aria-hidden="true">*</span>
               </span>
             </label>
-            <p className="mt-1.5 text-xs text-gray-500 ps-7">
-              {t("terms_mandatory_hint")}
-            </p>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 ps-7 text-sm">
+              <Link to="/terms#terms-document" state={{ fromRegister: true }} className="font-medium text-rose-700 underline"
+                data-testid="register-terms-link">{t("policies_terms_title")}</Link>
+              <Link to="/terms#privacy-document" state={{ fromRegister: true }} className="font-medium text-rose-700 underline"
+                data-testid="register-privacy-link">{t("policies_privacy_title")}</Link>
+            </div>
+            {policyVersion && <p className="mt-2 ps-7 text-xs text-gray-600">{t("policy_version")} <bdi>{policyVersion}</bdi></p>}
+            {policyLoadError && <p role="alert" className="mt-2 ps-7 text-sm text-rose-700">
+              {t("policies_load_error")} <button type="button" className="underline" onClick={() => setPolicyAttempt((attempt) => attempt + 1)}>{t("donor_retry")}</button>
+            </p>}
           </div>
 
           {error && (
@@ -187,7 +202,7 @@ export default function Register() {
           )}
 
           <button
-            type="submit" disabled={busy}
+            type="submit" disabled={busy || !policyVersion}
             className="w-full py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors disabled:opacity-60"
             data-testid="register-submit"
           >

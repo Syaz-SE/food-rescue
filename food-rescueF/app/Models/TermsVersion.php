@@ -17,11 +17,13 @@ class TermsVersion extends Model
         'summary',
         'requires_acceptance',
         'published_at',
+        'documents',
     ];
 
     protected $casts = [
         'requires_acceptance' => 'boolean',
         'published_at' => 'datetime',
+        'documents' => 'array',
     ];
 
     public function scopePublished($query)

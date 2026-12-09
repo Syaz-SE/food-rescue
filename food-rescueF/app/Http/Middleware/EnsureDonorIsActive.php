@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -13,6 +14,21 @@ class EnsureDonorIsActive
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->user()->role !== 'restaurant') {
+            $user = $request->user();
+            $beneficiaryBlocked = $user->role === 'beneficiary' && $user->beneficiary()->first()?->blocksAccess();
+            if ($user->is_deleted || $user->trashed() || $beneficiaryBlocked) {
+                if ($request->hasSession() && Auth::guard('web')->hasUser()) {
+                    Auth::guard('web')->logoutCurrentDevice();
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                }
+
+                return response()->json([
+                    'detail' => 'Account inactive or registration incomplete.',
+                    'code' => $beneficiaryBlocked ? 'BENEFICIARY_INACTIVE' : 'ACCOUNT_INACTIVE',
+                ], 403);
+            }
+
             return $next($request);
         }
 

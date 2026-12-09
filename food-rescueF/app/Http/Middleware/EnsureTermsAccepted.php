@@ -23,7 +23,7 @@ class EnsureTermsAccepted
 
         if ($user && $this->termsService->userNeedsReacceptance($user)) {
             return response()->json([
-                'detail' => 'You must review and accept the updated Terms and Conditions to continue.',
+                'detail' => 'Review and accept the current Terms and Conditions and Privacy Policy to continue.',
                 'code' => 'TERMS_ACCEPTANCE_REQUIRED',
                 'current_version' => $this->termsService->currentVersion(),
             ], 403);

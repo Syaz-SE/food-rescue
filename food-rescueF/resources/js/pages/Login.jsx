@@ -17,6 +17,7 @@ export default function Login() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ email: "", password: "" });
   const [busy, setBusy] = useState(false);
+  const registrationKind = registration?.role === "beneficiary" ? "beneficiary" : "donor";
 
   const handle = async (e) => {
     e.preventDefault();
@@ -53,8 +54,8 @@ export default function Login() {
         {registration && (
           <section role="status" className="mt-4 space-y-3 rounded-xl bg-amber-50 p-4">
             <DonorStatus registration={registration} />
-            <p>{t(registration.review_status === "approved" ? "donor_deactivated_notice" : `donor_${registration.review_status}_notice`)}</p>
-            {registration.can_submit && <Link to="/donor/registration" className="font-medium text-rose-700 underline">{t("donor_finish_registration")}</Link>}
+            <p>{t(registration.review_status === "approved" ? "donor_deactivated_notice" : registrationKind + "_" + registration.review_status + "_notice")}</p>
+            {registration.can_submit && <Link to={"/" + registrationKind + "/registration"} className="font-medium text-rose-700 underline">{t(registrationKind + "_resume_application")}</Link>}
           </section>
         )}
         <form onSubmit={handle} className="mt-8 space-y-4" data-testid="login-form">
@@ -94,6 +95,7 @@ export default function Login() {
           </Link>
         </p>
         {!registration?.can_submit && <Link to="/donor/registration" className="mt-4 block text-center text-sm font-medium text-rose-700 underline">{t("donor_resume_application")}</Link>}
+        {!(registrationKind === "beneficiary" && registration?.can_submit) && <Link to="/beneficiary/registration" className="mt-2 block text-center text-sm font-medium text-rose-700 underline">{t("beneficiary_resume_application")}</Link>}
         <div className="mt-8 text-xs text-gray-400 bg-gray-50 rounded-xl p-4 border border-gray-100">
           <div className="font-medium text-gray-500 mb-1">Demo accounts</div>
           restaurant@rescue.com · beneficiary@rescue.com · volunteer@rescue.com — password: <code>password123</code>

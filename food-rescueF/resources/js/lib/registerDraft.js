@@ -3,14 +3,13 @@ const STORAGE_KEY = "register_form_draft";
 let memoryDraft = null;
 
 export function saveRegisterDraft(form) {
-  memoryDraft = { ...form };
+  memoryDraft = { ...form, terms_accepted: false };
   try {
     const safeFields = {
       name: form.name || "",
       email: form.email || "",
       phone: form.phone || "",
       role: form.role || "beneficiary",
-      terms_accepted: Boolean(form.terms_accepted),
     };
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(safeFields));
   } catch {
@@ -33,7 +32,6 @@ export function getRegisterDraft() {
         password_confirmation: "",
         role: parsed.role || "beneficiary",
         phone: parsed.phone || "",
-        terms_accepted: Boolean(parsed.terms_accepted),
       };
     }
   } catch {

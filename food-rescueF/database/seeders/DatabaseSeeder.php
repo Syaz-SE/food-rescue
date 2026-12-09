@@ -3,10 +3,8 @@
 namespace Database\Seeders;
 
 use App\Models\Food;
-use App\Models\TermsAcceptance;
 use App\Models\TermsVersion;
 use App\Models\User;
-use App\Services\TermsService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -24,19 +22,14 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        $currentVersion = app(TermsService::class)->currentVersion();
-        $acceptedAt = now();
-
         // Hardcoded admin (matches AuthController login exception)
-        $admin = User::firstOrCreate(
+        User::firstOrCreate(
             ['email' => env('ADMIN_EMAIL', 'admin@gmail.com')],
             [
                 'full_name' => 'Platform Admin',
                 'password' => Hash::make(env('ADMIN_PASSWORD', 'admin')),
                 'role' => 'admin',
                 'is_deleted' => false,
-                'terms_accepted_at' => $acceptedAt,
-                'terms_version' => $currentVersion,
             ]
         );
 
@@ -48,51 +41,26 @@ class DatabaseSeeder extends Seeder
                 'password' => Hash::make('password123'),
                 'role' => 'restaurant',
                 'is_deleted' => false,
-                'terms_accepted_at' => $acceptedAt,
-                'terms_version' => $currentVersion,
             ]
         );
-        $beneficiary = User::firstOrCreate(
+        User::firstOrCreate(
             ['email' => 'beneficiary@rescue.com'],
             [
                 'full_name' => 'Hope Shelter',
                 'password' => Hash::make('password123'),
                 'role' => 'beneficiary',
                 'is_deleted' => false,
-                'terms_accepted_at' => $acceptedAt,
-                'terms_version' => $currentVersion,
             ]
         );
-        $volunteer = User::firstOrCreate(
+        User::firstOrCreate(
             ['email' => 'volunteer@rescue.com'],
             [
                 'full_name' => 'Alex Volunteer',
                 'password' => Hash::make('password123'),
                 'role' => 'volunteer',
                 'is_deleted' => false,
-                'terms_accepted_at' => $acceptedAt,
-                'terms_version' => $currentVersion,
             ]
         );
-
-        // Ensure seeded users have valid initial terms acceptance without altering credentials/roles
-        foreach ([$admin, $restaurant, $beneficiary, $volunteer] as $seededUser) {
-            if ($seededUser->terms_accepted_at === null || $seededUser->terms_version === null) {
-                $seededUser->terms_accepted_at ??= $acceptedAt;
-                $seededUser->terms_version ??= $currentVersion;
-                $seededUser->save();
-            }
-
-            TermsAcceptance::firstOrCreate(
-                [
-                    'user_id' => $seededUser->id,
-                    'terms_version' => $seededUser->terms_version,
-                ],
-                [
-                    'accepted_at' => $seededUser->terms_accepted_at,
-                ]
-            );
-        }
 
         // Sample listings
         if (Food::where('user_id', $restaurant->id)->count() === 0) {

@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { DashboardLayout, PublicLayout, roleHome } from "../components/Layout";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
-import { TERMS_SECTIONS, TERMS_TITLE } from "../data/termsContent";
 import { api, formatApiError } from "../lib/api";
 
 export default function Terms() {
@@ -15,17 +14,27 @@ export default function Terms() {
   const navigate = useNavigate();
 
   const [meta, setMeta] = useState(null);
+  const [metaFailed, setMetaFailed] = useState(false);
+  const [metaAttempt, setMetaAttempt] = useState(0);
   const [history, setHistory] = useState([]);
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api
-      .get("/terms/current")
-      .then(({ data }) => setMeta(data))
-      .catch(() => {});
-  }, []);
+    const request = new AbortController();
+    setMetaFailed(false);
+    api.get("/terms/current", { signal: request.signal })
+      .then(({ data }) => { if (!request.signal.aborted) setMeta(data); })
+      .catch(() => { if (!request.signal.aborted) setMetaFailed(true); });
+    return () => request.abort();
+  }, [metaAttempt]);
+
+  useEffect(() => {
+    if (meta && location.hash) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [meta, location.hash]);
 
   useEffect(() => {
     if (user) {
@@ -41,7 +50,7 @@ export default function Terms() {
   const handleAccept = async (e) => {
     e.preventDefault();
     setError("");
-    if (!accepted) {
+    if (!accepted || !meta) {
       const msg = t("terms_required_error");
       setError(msg);
       toast.error(msg);
@@ -49,13 +58,26 @@ export default function Terms() {
     }
     setBusy(true);
     try {
-      await api.post("/terms/accept", { accepted: true });
+      const { data } = await api.post("/terms/accept", {
+        terms_accepted: true,
+        privacy_policy_accepted: true,
+        policy_version: meta.version,
+      });
       await refresh();
       toast.success(t("terms_accepted_success"));
+      setHistory((prior) => [data.acceptance, ...prior.filter((item) => item.id !== data.acceptance.id)]);
+      setAccepted(false);
       if (user) {
         navigate(roleHome(user.role));
       }
     } catch (err) {
+      if (err.response?.data?.errors?.policy_version) {
+        setAccepted(false);
+        setMeta(null);
+        setMetaAttempt((attempt) => attempt + 1);
+        setError(t("policies_version_changed"));
+        return;
+      }
       const msg =
         formatApiError(
           err.response?.data?.detail ??
@@ -72,6 +94,7 @@ export default function Terms() {
   const fromRegister = Boolean(location.state?.fromRegister);
   const needsReacceptance = Boolean(user?.needs_terms_acceptance);
   const showAcceptBox = Boolean(user && (user.needs_terms_acceptance || user.has_outdated_terms));
+  const latestExplicitAcceptance = history.find((item) => item.terms_accepted && item.privacy_policy_accepted);
 
   const content = (
     <div
@@ -136,7 +159,7 @@ export default function Terms() {
           </div>
           <div className="flex-1">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 leading-snug" data-testid="terms-title">
-              {TERMS_TITLE}
+              {meta?.title ?? t("terms_and_conditions")}
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs sm:text-sm text-gray-500">
               {meta?.version && (
@@ -144,7 +167,7 @@ export default function Terms() {
                   className="inline-flex items-center px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium"
                   data-testid="terms-current-version"
                 >
-                  الإصدار الحالي: {meta.version}
+                  {t("policy_version")} <bdi>{meta.version}</bdi>
                 </span>
               )}
               {user && (
@@ -152,11 +175,11 @@ export default function Terms() {
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-50 text-gray-700 border border-gray-200"
                   data-testid="terms-user-status"
                 >
-                  {user.terms_accepted_at ? (
+                  {latestExplicitAcceptance ? (
                     <>
                       <CheckCircle2 size={14} className="text-emerald-600" />
-                      {t("accepted_version")}: {user.terms_version} ·{" "}
-                      {new Date(user.terms_accepted_at).toLocaleDateString(
+                      {t("accepted_version")} <bdi>{latestExplicitAcceptance.policy_version}</bdi> ·{" "}
+                      {new Date(latestExplicitAcceptance.accepted_at).toLocaleDateString(
                         lang === "ar" ? "ar-EG" : "en-US"
                       )}
                     </>
@@ -175,25 +198,31 @@ export default function Terms() {
         </div>
       </header>
 
-      <div className="space-y-5" data-testid="terms-sections">
-        {TERMS_SECTIONS.map((section) => (
-          <section
-            key={section.id}
-            className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 sm:p-7"
-          >
-            <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-4 pb-3 border-b border-gray-100">
-              {section.title}
-            </h2>
-            <ol className="space-y-3 text-gray-700 text-sm sm:text-base leading-8 list-decimal list-inside">
-              {section.clauses.map((clause, idx) => (
-                <li key={idx} className="leading-8">
-                  <span className="font-medium text-gray-800">{clause}</span>
-                </li>
+      {meta ? (
+        <div className="space-y-8" data-testid="terms-sections">
+          <nav className="flex flex-wrap gap-4 text-sm font-medium text-rose-700">
+            <a className="underline" href="#terms-document">{t("policies_terms_title")}</a>
+            <a className="underline" href="#privacy-document">{t("policies_privacy_title")}</a>
+          </nav>
+          {["terms", "privacy"].map((type) => (
+            <section key={type} id={type + "-document"} className="space-y-5 scroll-mt-6" dir="auto">
+              <h2 className="text-xl font-bold text-gray-900">{t("policies_" + type + "_title")}</h2>
+              {meta.documents[type].map((section, index) => (
+                <div key={index} className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm sm:p-7">
+                  <h3 className="mb-4 border-b border-gray-100 pb-3 text-lg font-bold text-gray-900">{section.title}</h3>
+                  <ol className="list-inside list-decimal space-y-3 text-sm leading-8 text-gray-700 sm:text-base">
+                    {section.clauses.map((clause, clauseIndex) => <li key={clauseIndex}>{clause}</li>)}
+                  </ol>
+                </div>
               ))}
-            </ol>
-          </section>
-        ))}
-      </div>
+            </section>
+          ))}
+        </div>
+      ) : metaFailed ? (
+        <p role="alert" className="text-sm text-rose-700">
+          {t("policies_load_error")} <button type="button" className="underline" onClick={() => setMetaAttempt((attempt) => attempt + 1)}>{t("donor_retry")}</button>
+        </p>
+      ) : <p role="status" className="text-sm text-gray-600">{t("users_loading")}</p>}
 
       {showAcceptBox && (
         <form
@@ -202,19 +231,21 @@ export default function Terms() {
           data-testid="terms-reaccept-box"
         >
           <h3 className="text-lg font-bold text-gray-900">
-            الموافقة على الإصدار المحدّث ({meta?.version || user?.current_terms_version})
+            {t("review_and_accept")} · <bdi>{meta?.version || user?.current_terms_version}</bdi>
           </h3>
           <label className="flex items-start gap-3 cursor-pointer select-none">
             <input
               type="checkbox"
+              required
+              disabled={!meta || busy}
               checked={accepted}
+              onInvalid={() => setError(t("terms_required_error"))}
               onChange={(e) => setAccepted(e.target.checked)}
               className="mt-1 h-4 w-4 rounded border-gray-300 text-rose-500 focus:ring-rose-400"
               data-testid="terms-reaccept-checkbox"
             />
             <span className="text-sm sm:text-base text-gray-800 font-medium leading-relaxed">
-              أوافق على سياسات وشروط استخدام منصة إكرام.{" "}
-              <span className="text-rose-500">*</span>
+              {t("policies_agreement")} <span className="text-rose-500" aria-hidden="true">*</span>
             </span>
           </label>
           {error && (
@@ -228,7 +259,7 @@ export default function Terms() {
           )}
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || !meta}
             className="w-full sm:w-auto px-6 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors disabled:opacity-60"
             data-testid="terms-reaccept-submit"
           >
@@ -243,7 +274,7 @@ export default function Terms() {
           data-testid="terms-history"
         >
           <h3 className="text-base font-semibold text-gray-900 mb-3">
-            سجل الموافقات السابقة
+            {t("policies_history")}
           </h3>
           <ul className="space-y-2 text-sm text-gray-600">
             {history.map((item) => (
@@ -251,7 +282,9 @@ export default function Terms() {
                 key={item.id}
                 className="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0"
               >
-                <span>الإصدار {item.terms_version}</span>
+                <span>{t("policy_version")} <bdi>{item.policy_version}</bdi>
+                  {item.privacy_policy_accepted === null && <span className="block text-xs">{t("policies_legacy")}</span>}
+                </span>
                 <span className="text-gray-400">
                   {new Date(item.accepted_at).toLocaleString(
                     lang === "ar" ? "ar-EG" : "en-US"

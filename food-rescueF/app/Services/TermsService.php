@@ -8,12 +8,25 @@ use App\Models\User;
 use App\Notifications\TermsUpdatedNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class TermsService
 {
+    public static function acceptanceRules(): array
+    {
+        return [
+            'terms_accepted' => ['required', 'accepted'],
+            'privacy_policy_accepted' => ['required', 'accepted'],
+            'policy_version' => ['required', 'string', 'max:50'],
+            'accepted_at' => ['prohibited'],
+            'user_id' => ['prohibited'],
+        ];
+    }
+
     /**
      * Get the latest published TermsVersion record, or null if none exist.
      */
@@ -52,6 +65,7 @@ class TermsService
             'version' => $record?->version ?? (string) config('terms.current_version', '1.0'),
             'title' => $record?->title ?? (string) config('terms.title', 'سياسات وشروط استخدام منصة إكرام'),
             'summary' => $record?->summary,
+            'documents' => $record?->documents ?? $this->defaultDocuments(),
             'requires_acceptance' => $record
                 ? (bool) $record->requires_acceptance
                 : (bool) config('terms.require_reacceptance', false),
@@ -84,7 +98,7 @@ class TermsService
             return false;
         }
 
-        return $user->terms_version !== $this->currentVersion();
+        return !$user->termsAcceptances()->explicitForVersion($this->currentVersion())->exists();
     }
 
     /**
@@ -99,20 +113,31 @@ class TermsService
     /**
      * Record a user's acceptance on the server and preserve acceptance history.
      */
-    public function recordAcceptance(User $user, ?string $version = null): TermsAcceptance
+    public function recordAcceptance(User $user, string $version): TermsAcceptance
     {
-        $targetVersion = $version ?? $this->currentVersion();
+        return DB::transaction(function () use ($user, $version) {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            if ($version !== $this->currentVersion()) {
+                throw ValidationException::withMessages([
+                    'policy_version' => 'The policies have changed. Review and accept the current version.',
+                ]);
+            }
 
-        return DB::transaction(function () use ($user, $targetVersion) {
+            $prior = $user->termsAcceptances()->explicitForVersion($version)->first();
+            if ($prior) {
+                return $prior;
+            }
             $now = now();
 
             $user->terms_accepted_at = $now;
-            $user->terms_version = $targetVersion;
+            $user->terms_version = $version;
             $user->save();
 
             $acceptance = TermsAcceptance::create([
                 'user_id' => $user->id,
-                'terms_version' => $targetVersion,
+                'terms_version' => $version,
+                'terms_accepted' => true,
+                'privacy_policy_accepted' => true,
                 'accepted_at' => $now,
             ]);
 
@@ -135,10 +160,7 @@ class TermsService
         return User::query()
             ->where('role', '!=', 'admin')
             ->where('is_deleted', false)
-            ->where(function (Builder $q) use ($targetVersion) {
-                $q->whereNull('terms_version')
-                    ->orWhere('terms_version', '!=', $targetVersion);
-            });
+            ->whereDoesntHave('termsAcceptances', fn (Builder $query) => $query->explicitForVersion($targetVersion));
     }
 
     /**
@@ -151,16 +173,25 @@ class TermsService
         bool $requiresAcceptance = false,
         ?string $summary = null,
         ?string $title = null,
+        ?array $documents = null,
     ): array {
-        $termsVersion = TermsVersion::updateOrCreate(
-            ['version' => $version],
-            [
+        if ($version === (string) config('terms.current_version', '1.0')) {
+            throw ValidationException::withMessages(['version' => 'This policy version is already reserved.']);
+        }
+
+        $currentDocuments = $this->getCurrentVersionRecord()?->documents ?? $this->defaultDocuments();
+        try {
+            $termsVersion = TermsVersion::create([
+                'version' => $version,
                 'title' => $title ?? (string) config('terms.title', 'سياسات وشروط استخدام منصة إكرام'),
                 'summary' => $summary,
-                'requires_acceptance' => $requiresAcceptance,
+                'requires_acceptance' => $requiresAcceptance || ($documents !== null && $documents != $currentDocuments),
                 'published_at' => now(),
-            ]
-        );
+                'documents' => $documents ?? $currentDocuments,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['version' => 'This policy version has already been published.']);
+        }
 
         $users = $this->outdatedUsersQuery($termsVersion->version)->get();
         if ($users->isNotEmpty()) {
@@ -171,5 +202,10 @@ class TermsService
             'version' => $termsVersion,
             'notified_count' => $users->count(),
         ];
+    }
+
+    private function defaultDocuments(): array
+    {
+        return json_decode(file_get_contents(resource_path('policies/default.json')), true, 512, JSON_THROW_ON_ERROR);
     }
 }
