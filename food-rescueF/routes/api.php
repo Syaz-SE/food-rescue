@@ -57,6 +57,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Restaurant
     Route::middleware(['role:restaurant', 'terms.accepted'])->group(function () {
+        Route::get('/food/categories', [FoodController::class, 'categories']);
         Route::get('/food/mine', [FoodController::class, 'mine']);
         Route::post('/food', [FoodController::class, 'store']);
         Route::put('/food/{id}', [FoodController::class, 'update']);
@@ -90,6 +91,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::patch('/beneficiaries/{id}/review', [AdminBeneficiaryController::class, 'review'])->whereNumber('id');
         Route::get('/donors', [AdminDonorController::class, 'index']);
         Route::get('/donors/{id}', [AdminDonorController::class, 'show'])->whereNumber('id');
+        Route::get('/donors/{id}/donations', [AdminDonorController::class, 'donations'])->whereNumber('id');
         Route::get('/donors/{id}/documents/{document}', [AdminDonorController::class, 'download'])
             ->whereNumber('id')->whereIn('document', DonorOrganizationService::DOCUMENTS);
         Route::patch('/donors/{id}/review', [AdminDonorController::class, 'review'])->whereNumber('id');

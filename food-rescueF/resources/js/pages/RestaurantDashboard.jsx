@@ -10,7 +10,10 @@ import { useLang } from "../context/LangContext";
 import { useAuth } from "../context/AuthContext";
 import { api, formatApiError } from "../lib/api";
 
-const EMPTY_FORM = { title: "", description: "", quantity: "", price: 0, location: "", image_url: "" };
+const EMPTY_FORM = {
+  title: "", description: "", quantity: "", price: 0, location: "", image_url: "",
+  category_id: "", original_quantity: "", unit: "", prep_datetime: "", expiry_datetime: "", storage_temp: "",
+};
 
 export default function RestaurantDashboard({ tab = "overview" }) {
   const { t } = useLang();
@@ -76,17 +79,21 @@ export default function RestaurantDashboard({ tab = "overview" }) {
 }
 
 function RestaurantOperations({ tab, onAccessDenied }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [foods, setFoods] = useState([]);
   const [reqs, setReqs] = useState([]);
   const [stats, setStats] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [structuredQuantity, setStructuredQuantity] = useState(true);
+  const [catalog, setCatalog] = useState(null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
 
   const handleError = (error) => {
     if (error.response?.data?.code === "DONOR_INACTIVE") onAccessDenied();
-    else toast.error(formatApiError(error.response?.data?.detail));
+    else toast.error(formatApiError(error.response?.data?.errors ?? error.response?.data?.detail));
   };
 
   const load = async (signal) => {
@@ -110,14 +117,35 @@ function RestaurantOperations({ tab, onAccessDenied }) {
     return () => request.abort();
   }, []);
 
+  useEffect(() => {
+    if (!showForm || catalog) return;
+    const request = new AbortController();
+    setCatalogError(false);
+    api.get("/food/categories", { signal: request.signal })
+      .then(({ data }) => { if (!request.signal.aborted) setCatalog(data); })
+      .catch(() => { if (!request.signal.aborted) setCatalogError(true); });
+    return () => request.abort();
+  }, [showForm, catalog, catalogAttempt]);
+
   const submit = async (e) => {
     e.preventDefault();
+    const payload = {
+      ...form,
+      price: parseFloat(form.price) || 0,
+      prep_datetime: form.prep_datetime ? new Date(form.prep_datetime).toISOString() : null,
+      expiry_datetime: form.expiry_datetime ? new Date(form.expiry_datetime).toISOString() : null,
+    };
+    if (structuredQuantity) delete payload.quantity;
+    else {
+      delete payload.original_quantity;
+      delete payload.unit;
+    }
     try {
       if (editingId) {
-        await api.put(`/food/${editingId}`, { ...form, price: parseFloat(form.price) || 0 });
+        await api.put(`/food/${editingId}`, payload);
         toast.success("Updated");
       } else {
-        await api.post("/food", { ...form, price: parseFloat(form.price) || 0 });
+        await api.post("/food", payload);
         toast.success("Listing added");
       }
       setShowForm(false);
@@ -142,9 +170,13 @@ function RestaurantOperations({ tab, onAccessDenied }) {
 
   const edit = (f) => {
     setEditingId(f.id);
+    setStructuredQuantity(f.original_quantity != null && Boolean(f.unit));
     setForm({
       title: f.title, description: f.description, quantity: f.quantity,
       price: f.price, location: f.location, image_url: f.image_url || "",
+      category_id: f.category_id ?? "", original_quantity: f.original_quantity ?? "", unit: f.unit ?? "",
+      prep_datetime: localDateTime(f.prep_datetime), expiry_datetime: localDateTime(f.expiry_datetime),
+      storage_temp: f.storage_temp ?? "",
     });
     setShowForm(true);
   };
@@ -167,7 +199,7 @@ function RestaurantOperations({ tab, onAccessDenied }) {
           <p className="text-gray-500 mt-1">{t("for_restaurants")}</p>
         </div>
         <button
-          onClick={() => { setEditingId(null); setForm(EMPTY_FORM); setShowForm(true); }}
+          onClick={() => { setEditingId(null); setStructuredQuantity(true); setForm(EMPTY_FORM); setShowForm(true); }}
           className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors"
           data-testid="add-food-btn"
         >
@@ -278,14 +310,44 @@ function RestaurantOperations({ tab, onAccessDenied }) {
           <form onSubmit={submit} className="space-y-4" data-testid="food-form">
             <Input label={t("title")} required value={form.title} onChange={(v) => setForm({ ...form, title: v })} testid="food-title" />
             <Input label={t("description")} required value={form.description} onChange={(v) => setForm({ ...form, description: v })} textarea testid="food-desc" />
-            <div className="grid grid-cols-2 gap-3">
-              <Input label={t("quantity")} required value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} testid="food-qty" />
+            {catalogError && <p role="alert" className="text-sm text-rose-700">
+              {t("donor_load_failed")} <button type="button" className="underline" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>{t("donor_retry")}</button>
+            </p>}
+            <Select label={t("donation_category")} value={form.category_id} required={!editingId} testid="food-category"
+              onChange={(v) => setForm({ ...form, category_id: v })}>
+              <option value="">{t("donation_choose_category")}</option>
+              {catalog?.categories.map((category) => (
+                <option key={category.category_id} value={category.category_id}>{lang === "ar" ? category.category_name_ar : category.category_name}</option>
+              ))}
+            </Select>
+            {structuredQuantity ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Input label={t("donation_original_quantity")} type="number" min="0.001" max="999999999.999" step="0.001" required
+                  value={form.original_quantity} onChange={(v) => setForm({ ...form, original_quantity: v })} testid="food-qty" />
+                <Select label={t("donation_unit")} required value={form.unit} testid="food-unit" onChange={(v) => setForm({ ...form, unit: v })}>
+                  <option value="">{t("donation_choose_unit")}</option>
+                  {catalog?.units.map((unit) => <option key={unit} value={unit}>{t("donation_unit_" + unit)}</option>)}
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Input label={t("quantity")} required value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} testid="food-qty" />
+                <button type="button" onClick={() => setStructuredQuantity(true)} className="text-sm text-rose-700 underline">{t("donation_define_quantity")}</button>
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input label={t("donation_prep_datetime")} type="datetime-local" step="1"
+                value={form.prep_datetime} onChange={(v) => setForm({ ...form, prep_datetime: v })} testid="food-prep" />
+              <Input label={t("donation_expiry_datetime")} type="datetime-local" step="1" min={form.prep_datetime || undefined}
+                value={form.expiry_datetime} onChange={(v) => setForm({ ...form, expiry_datetime: v })} testid="food-expiry" />
+              <Input label={t("donation_storage_temp")} type="number" step="0.01"
+                value={form.storage_temp} onChange={(v) => setForm({ ...form, storage_temp: v })} testid="food-storage-temp" />
               <Input label={t("price")} type="number" step="0.01" value={form.price} onChange={(v) => setForm({ ...form, price: v })} testid="food-price" />
             </div>
             <Input label={t("location")} required value={form.location} onChange={(v) => setForm({ ...form, location: v })} testid="food-loc" />
             <Input label={t("image_url")} value={form.image_url} onChange={(v) => setForm({ ...form, image_url: v })} testid="food-img" />
             <div className="flex gap-2 pt-2">
-              <button type="submit" className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium" data-testid="food-save">
+              <button type="submit" disabled={!catalog && structuredQuantity} className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium disabled:opacity-50" data-testid="food-save">
                 {t("save")}
               </button>
               <button type="button" onClick={() => setShowForm(false)} className="px-5 rounded-xl border border-gray-200 hover:border-rose-300 text-gray-700 hover:text-rose-600">
@@ -308,7 +370,7 @@ function StatCard({ label, value, accent }) {
   );
 }
 
-function Input({ label, value, onChange, type = "text", textarea, required, step, testid }) {
+function Input({ label, value, onChange, type = "text", textarea, required, step, min, max, testid }) {
   const cls = "w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none";
   return (
     <label className="block">
@@ -316,10 +378,26 @@ function Input({ label, value, onChange, type = "text", textarea, required, step
       {textarea ? (
         <textarea rows={3} required={required} value={value} onChange={(e) => onChange(e.target.value)} className={`${cls} resize-none`} data-testid={testid} />
       ) : (
-        <input type={type} step={step} required={required} value={value} onChange={(e) => onChange(e.target.value)} className={cls} data-testid={testid} />
+        <input type={type} step={step} min={min} max={max} required={required} value={value} onChange={(e) => onChange(e.target.value)} className={cls} data-testid={testid} />
       )}
     </label>
   );
+}
+
+function Select({ label, value, onChange, children, required, testid }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>
+      <select className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3" value={value}
+        onChange={(event) => onChange(event.target.value)} required={required} data-testid={testid}>{children}</select>
+    </label>
+  );
+}
+
+function localDateTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
 }
 
 function Modal({ children, onClose }) {

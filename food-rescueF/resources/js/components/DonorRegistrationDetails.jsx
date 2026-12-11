@@ -27,11 +27,12 @@ export function DonorStatus({ registration, feedback = true }) {
   );
 }
 
-export function DonorRegistrationDetails({ organization, endpoint, version }) {
+export function DonorRegistrationDetails({ organization, endpoint, version, showAccountFields = true }) {
   const { t } = useLang();
   const groups = [
-    ["donor_organization_details", ["organization_name", "business_activity", "registration_number", "organization_address", "pickup_notes"]],
-    ["donor_responsible_person", ["responsible_name", "national_id", "responsible_phone", "responsible_email"]],
+    ["donor_organization_details", showAccountFields
+      ? ["organization_name", "business_activity", "registration_number", "organization_address", "pickup_notes"] : ["pickup_notes"]],
+    ["donor_responsible_person", showAccountFields ? ["responsible_name", "national_id", "responsible_phone", "responsible_email"] : ["national_id"]],
   ];
   if (organization.latitude != null || organization.longitude != null) {
     groups.splice(1, 0, ["donor_location", ["latitude", "longitude"]]);

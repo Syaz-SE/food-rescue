@@ -17,11 +17,7 @@ class EnsureDonorIsActive
             $user = $request->user();
             $beneficiaryBlocked = $user->role === 'beneficiary' && $user->beneficiary()->first()?->blocksAccess();
             if ($user->is_deleted || $user->trashed() || $beneficiaryBlocked) {
-                if ($request->hasSession() && Auth::guard('web')->hasUser()) {
-                    Auth::guard('web')->logoutCurrentDevice();
-                    $request->session()->invalidate();
-                    $request->session()->regenerateToken();
-                }
+                $this->endWebSession($request);
 
                 return response()->json([
                     'detail' => 'Account inactive or registration incomplete.',
@@ -48,6 +44,7 @@ class EnsureDonorIsActive
     private function authorized(User $user, Request $request, Closure $next): Response
     {
         if ($user->is_deleted || $user->role !== 'restaurant' || !$user->donorOrganization()->first()?->canDonate()) {
+            $this->endWebSession($request);
             return response()->json([
                 'detail' => 'An approved and active donor account is required.',
                 'code' => 'DONOR_INACTIVE',
@@ -55,5 +52,14 @@ class EnsureDonorIsActive
         }
 
         return $next($request);
+    }
+
+    private function endWebSession(Request $request): void
+    {
+        if ($request->hasSession() && Auth::guard('web')->hasUser()) {
+            Auth::guard('web')->logoutCurrentDevice();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
     }
 }

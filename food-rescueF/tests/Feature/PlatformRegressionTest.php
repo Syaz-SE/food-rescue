@@ -33,7 +33,8 @@ class PlatformRegressionTest extends TestCase
         $this->requested('PUT', '/food/'.$foodId, $listing, $donorToken)
             ->assertOk()->assertJsonPath('title', 'Fresh rolls');
         $this->requested('GET', '/food?q=rolls')->assertOk()->assertJsonPath('0.id', $foodId);
-        $this->requested('GET', '/food/'.$foodId)->assertOk()->assertJsonPath('status', 'available');
+        $this->requested('GET', '/food/'.$foodId)->assertOk()->assertJsonPath('status', 'available')
+            ->assertJsonPath('remaining_quantity', '5.000');
         $this->requested('GET', '/food/mine', [], $donorToken)->assertOk()->assertJsonPath('0.id', $foodId);
         $this->requested('GET', '/stats/restaurant', [], $donorToken)->assertOk()->assertJsonPath('available', 1);
 
@@ -43,7 +44,8 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/requests/restaurant', [], $donorToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $this->requested('PATCH', '/requests/'.$requestId.'/accept', [], $donorToken)
             ->assertOk()->assertJsonPath('status', 'accepted');
-        $this->requested('GET', '/food/'.$foodId)->assertOk()->assertJsonPath('status', 'reserved');
+        $this->requested('GET', '/food/'.$foodId)->assertOk()->assertJsonPath('status', 'reserved')
+            ->assertJsonPath('remaining_quantity', '0.000');
         $this->requested('GET', '/deliveries/available', [], $volunteerToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $deliveryId = $this->requested('POST', '/deliveries/'.$requestId.'/accept', [], $volunteerToken)
             ->assertCreated()->json('id');
@@ -72,7 +74,8 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/food/'.$secondFood)->assertNotFound();
 
         $this->requested('GET', '/admin/stats/overview', [], $adminToken)->assertOk()->assertJsonPath('meals_saved', 1);
-        $this->requested('GET', '/admin/foods', [], $adminToken)->assertOk()->assertJsonPath('0.status', 'completed');
+        $this->requested('GET', '/admin/foods', [], $adminToken)->assertOk()->assertJsonPath('0.status', 'completed')
+            ->assertJsonPath('0.original_quantity', '5.000')->assertJsonPath('0.remaining_quantity', '0.000');
         $this->requested('GET', '/admin/requests', [], $adminToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $this->requested('GET', '/admin/deliveries', [], $adminToken)->assertOk()->assertJsonPath('0.id', $deliveryId);
         $this->requested('GET', '/admin/analytics', [], $adminToken)->assertOk()->assertJsonCount(7);
