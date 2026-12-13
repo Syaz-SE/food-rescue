@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+
+class Beneficiary extends Model
+{
+    public const INCOMPLETE = 'incomplete';
+    public const PENDING = 'pending';
+    public const APPROVED = 'approved';
+    public const REJECTED = 'rejected';
+    public const LEGACY = 'legacy';
+    public const INDIVIDUAL = 'individual';
+    public const ASSOCIATION = 'association';
+
+    protected $primaryKey = 'beneficiary_id';
+
+    protected $fillable = [
+        'org_name', 'beneficiary_type', 'family_members_count', 'priority_level',
+        'daily_limit', 'license_number', 'contact_person', 'phone_number', 'address', 'is_verified',
+    ];
+
+    protected $casts = [
+        'family_members_count' => 'integer',
+        'daily_limit' => 'integer',
+        'is_verified' => 'boolean',
+        'national_id' => 'encrypted',
+        'people_served' => 'integer',
+        'workflow_version' => 'integer',
+        'submitted_at' => 'datetime',
+        'reviewed_at' => 'datetime',
+    ];
+
+    protected $hidden = ['national_id', 'identity_front_path', 'identity_back_path', 'registration_document_path'];
+
+    public function reviewStatus(): string
+    {
+        return $this->review_status ?? ($this->beneficiary_type === self::ASSOCIATION ? self::INCOMPLETE : self::LEGACY);
+    }
+
+    public function blocksAccess(): bool
+    {
+        return $this->review_status === self::INCOMPLETE
+            || ($this->beneficiary_type === self::ASSOCIATION && $this->review_status !== self::APPROVED);
+    }
+
+    public function scopeBlocksAccess(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $status) => $status->where('review_status', self::INCOMPLETE)
+            ->orWhere(fn (Builder $association) => $association->where('beneficiary_type', self::ASSOCIATION)
+                ->where(fn (Builder $review) => $review->whereNull('review_status')->orWhere('review_status', '!=', self::APPROVED))));
+    }
+
+    public function canSubmit(): bool
+    {
+        return in_array($this->reviewStatus(), [self::INCOMPLETE, self::REJECTED, self::LEGACY], true);
+    }
+
+    public function registration(): array
+    {
+        return [
+            'review_status' => $this->reviewStatus(),
+            'is_active' => !$this->blocksAccess() && $this->reviewStatus() !== self::LEGACY,
+            'reason' => $this->status_reason,
+            'version' => $this->workflow_version ?? 0,
+            'can_submit' => $this->canSubmit(),
+            'beneficiary_type' => $this->beneficiary_type,
+            'submitted_at' => $this->submitted_at?->toIso8601String(),
+            'reviewed_at' => $this->reviewed_at?->toIso8601String(),
+        ];
+    }
+}

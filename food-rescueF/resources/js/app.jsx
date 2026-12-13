@@ -16,6 +16,12 @@ import MyRequests from "./pages/MyRequests";
 import RestaurantDashboard from "./pages/RestaurantDashboard";
 import VolunteerDashboard from "./pages/VolunteerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
+import AdminUsers from "./pages/AdminUsers";
+import { AdminBeneficiaries, AdminBeneficiaryDetails } from "./pages/AdminBeneficiaries";
+import { AdminDonorDetails, AdminDonorList } from "./pages/AdminDonors";
+import DonorRegistration, { BeneficiaryApplication, DonorApplication } from "./pages/DonorRegistration";
+import Terms from "./pages/Terms";
+import Account from "./pages/Account";
 
 function App() {
   return (
@@ -27,20 +33,29 @@ function App() {
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/donor/registration" element={<DonorApplication />} />
+            <Route path="/beneficiary/registration" element={<BeneficiaryApplication />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/account" element={<Protected allowOutdatedTerms><Account /></Protected>} />
 
             <Route path="/browse" element={<Protected roles={["beneficiary"]}><Browse /></Protected>} />
             <Route path="/food/:id" element={<Protected><FoodDetails /></Protected>} />
             <Route path="/my-requests" element={<Protected roles={["beneficiary"]}><MyRequests /></Protected>} />
 
-            <Route path="/restaurant" element={<Protected roles={["restaurant"]}><RestaurantDashboard tab="overview" /></Protected>} />
-            <Route path="/restaurant/listings" element={<Protected roles={["restaurant"]}><RestaurantDashboard tab="listings" /></Protected>} />
-            <Route path="/restaurant/requests" element={<Protected roles={["restaurant"]}><RestaurantDashboard tab="requests" /></Protected>} />
+            <Route path="/restaurant" element={<Protected roles={["restaurant"]} allowOutdatedTerms><RestaurantDashboard tab="overview" /></Protected>} />
+            <Route path="/restaurant/registration" element={<Protected roles={["restaurant"]} allowOutdatedTerms><DonorRegistration /></Protected>} />
+            <Route path="/restaurant/listings" element={<Protected roles={["restaurant"]} allowOutdatedTerms><RestaurantDashboard tab="listings" /></Protected>} />
+            <Route path="/restaurant/requests" element={<Protected roles={["restaurant"]} allowOutdatedTerms><RestaurantDashboard tab="requests" /></Protected>} />
 
             <Route path="/volunteer" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="available" /></Protected>} />
             <Route path="/volunteer/mine" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="mine" /></Protected>} />
 
             <Route path="/admin" element={<Protected roles={["admin"]}><AdminDashboard tab="overview" /></Protected>} />
-            <Route path="/admin/users" element={<Protected roles={["admin"]}><AdminDashboard tab="users" /></Protected>} />
+            <Route path="/admin/users" element={<Protected roles={["admin"]}><AdminUsers /></Protected>} />
+            <Route path="/admin/beneficiaries" element={<Protected roles={["admin"]}><AdminBeneficiaries /></Protected>} />
+            <Route path="/admin/beneficiaries/:id" element={<Protected roles={["admin"]}><AdminBeneficiaryDetails /></Protected>} />
+            <Route path="/admin/donors" element={<Protected roles={["admin"]}><AdminDonorList /></Protected>} />
+            <Route path="/admin/donors/:id" element={<Protected roles={["admin"]}><AdminDonorDetails /></Protected>} />
             <Route path="/admin/foods" element={<Protected roles={["admin"]}><AdminDashboard tab="foods" /></Protected>} />
             <Route path="/admin/requests" element={<Protected roles={["admin"]}><AdminDashboard tab="requests" /></Protected>} />
             <Route path="/admin/deliveries" element={<Protected roles={["admin"]}><AdminDashboard tab="deliveries" /></Protected>} />

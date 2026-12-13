@@ -80,8 +80,11 @@ export default function Landing() {
       </section>
 
       <footer className="border-t border-gray-100 py-8">
-        <div className="max-w-7xl mx-auto px-6 text-center text-sm text-gray-400">
-          © {new Date().getFullYear()} {t("app_name")}
+        <div className="max-w-7xl mx-auto px-6 flex flex-wrap items-center justify-between gap-4 text-sm text-gray-400">
+          <span>© {new Date().getFullYear()} {t("app_name")}</span>
+          <Link to="/terms" className="text-gray-500 hover:text-rose-600 transition-colors" data-testid="footer-terms">
+            {t("terms_and_conditions")}
+          </Link>
         </div>
       </footer>
     </PublicLayout>

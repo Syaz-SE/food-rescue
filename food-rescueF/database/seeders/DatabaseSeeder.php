@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Food;
+use App\Models\TermsVersion;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -11,6 +12,16 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        $defaultVersion = (string) config('terms.current_version', '1.0');
+        TermsVersion::firstOrCreate(
+            ['version' => $defaultVersion],
+            [
+                'title' => (string) config('terms.title', 'سياسات وشروط استخدام منصة إكرام'),
+                'requires_acceptance' => (bool) config('terms.require_reacceptance', false),
+                'published_at' => now(),
+            ]
+        );
+
         // Hardcoded admin (matches AuthController login exception)
         User::firstOrCreate(
             ['email' => env('ADMIN_EMAIL', 'admin@gmail.com')],
