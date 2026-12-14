@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Users, Utensils, Truck, Activity, Inbox, CheckCircle2, Recycle, Package } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
+import AdminFoodMonitoring from "../components/AdminFoodMonitoring";
 import { StatusBadge } from "../components/Status";
 import { useLang } from "../context/LangContext";
 import { api } from "../lib/api";
@@ -9,8 +10,6 @@ import { api } from "../lib/api";
 export default function AdminDashboard({ tab = "overview" }) {
   const { t } = useLang();
   const [overview, setOverview] = useState(null);
-  const [foods, setFoods] = useState([]);
-  const [reqs, setReqs] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
   const [analytics, setAnalytics] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,12 +20,6 @@ export default function AdminDashboard({ tab = "overview" }) {
       if (tab === "overview") {
         const { data } = await api.get("/admin/stats/overview");
         setOverview(data);
-      } else if (tab === "foods") {
-        const { data } = await api.get("/admin/foods");
-        setFoods(data);
-      } else if (tab === "requests") {
-        const { data } = await api.get("/admin/requests");
-        setReqs(data);
       } else if (tab === "deliveries") {
         const { data } = await api.get("/admin/deliveries");
         setDeliveries(data);
@@ -59,14 +52,10 @@ export default function AdminDashboard({ tab = "overview" }) {
         </div>
       </div>
 
-      {loading ? (
+      {["foods", "requests"].includes(tab) ? <AdminFoodMonitoring key={tab} donations={tab === "foods"} /> : loading ? (
         <div className="py-20 text-center text-gray-400">...</div>
       ) : tab === "overview" ? (
         overview && <OverviewGrid overview={overview} t={t} />
-      ) : tab === "foods" ? (
-        <FoodsTable foods={foods} t={t} />
-      ) : tab === "requests" ? (
-        <RequestsTable items={reqs} t={t} />
       ) : tab === "deliveries" ? (
         <RequestsTable items={deliveries} t={t} />
       ) : tab === "analytics" ? (
@@ -103,39 +92,6 @@ function OverviewGrid({ overview, t }) {
           <div className={`text-3xl font-bold mt-1 ${c.accent ? "text-rose-600" : "text-gray-900"}`}>{c.value}</div>
         </div>
       ))}
-    </div>
-  );
-}
-
-function FoodsTable({ foods, t }) {
-  if (foods.length === 0)
-    return <div className="py-20 text-center text-gray-400 bg-white border border-dashed border-gray-200 rounded-2xl">{t("no_data")}</div>;
-  return (
-    <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm" data-testid="foods-table">
-      <table className="w-full text-sm">
-        <thead className="bg-gray-50 text-gray-500 uppercase text-xs tracking-wider">
-          <tr>
-            <th className="p-4 text-start">{t("title")}</th>
-            <th className="p-4 text-start">{t("restaurant")}</th>
-            <th className="p-4 text-start">{t("quantity")}</th>
-            <th className="p-4 text-start">{t("location")}</th>
-            <th className="p-4 text-start">{t("price")}</th>
-            <th className="p-4 text-start">{t("status")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {foods.map((f) => (
-            <tr key={f.id} className="border-t border-gray-100 hover:bg-gray-50/50">
-              <td className="p-4 font-medium text-gray-900">{f.title}</td>
-              <td className="p-4 text-gray-600">{f.restaurant_name}</td>
-              <td className="p-4 text-gray-600">{f.quantity}</td>
-              <td className="p-4 text-gray-600">{f.location}</td>
-              <td className="p-4 text-rose-600 font-medium">{f.price > 0 ? `$${f.price.toFixed(2)}` : t("free")}</td>
-              <td className="p-4"><StatusBadge status={f.status} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

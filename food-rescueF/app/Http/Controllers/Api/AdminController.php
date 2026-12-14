@@ -22,8 +22,8 @@ class AdminController extends Controller
         $totalRestaurants = User::where('role', '=', 'restaurant')->where('is_deleted', '=', false)->count();
         $totalBeneficiaries = User::where('role', '=', 'beneficiary')->where('is_deleted', '=', false)->count();
         $totalVolunteers = User::where('role', '=', 'volunteer')->where('is_deleted', '=', false)->count();
-        $activeListings = Food::where('status', '=', 'available')->count();
-        $mealsSaved = Food::where('status', '=', 'completed')->count();
+        $activeListings = Food::requestable(now())->count();
+        $mealsSaved = (int) Food::where('unit', 'meal')->sum('received_quantity');
         $activeDeliveries = Delivery::whereIn('status', ['on_the_way', 'picked_up'])->count();
         $totalRequests = FoodRequest::count();
         $completedRequests = FoodRequest::where('status', '=', 'completed')->count();

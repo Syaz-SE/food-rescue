@@ -26,7 +26,7 @@ const profileFields = {
     { key: "pickup_notes", label: "donor_pickup_notes", multiline: true, maxLength: 1000 },
   ],
   beneficiary: [
-    { key: "beneficiary_type", options: ["individual", "association"] },
+    { key: "beneficiary_type", options: ["individual", "association", "organization"] },
     { key: "org_name", maxLength: 255 },
     { key: "family_members_count", type: "number", min: 1, max: 65535 },
     { key: "priority_level", options: ["low", "normal", "high"] },

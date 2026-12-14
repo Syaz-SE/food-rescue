@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { DashboardLayout } from "../components/Layout";
 import { DonorDocument, DonorStatus } from "../components/DonorRegistrationDetails";
+import { BeneficiaryDailyLimits } from "../components/BeneficiaryDailyLimits";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 
@@ -39,7 +40,7 @@ export function AdminBeneficiaries() {
     setPage(1);
   };
   const filterOptions = [
-    { key: "type", title: "users_beneficiary_type", options: [["individual", "beneficiary_type_individual"], ["association", "beneficiary_type_association"]] },
+    { key: "type", title: "users_beneficiary_type", options: ["individual", "association", "organization"].map((type) => [type, "beneficiary_type_" + type]) },
     { key: "status", title: "donor_account_status", options: [["active", "donor_active"], ["inactive", "donor_inactive"]] },
     { key: "review_status", title: "donor_review_status", options: ["incomplete", "pending", "approved", "rejected", "legacy"].map((state) => [state, "donor_status_" + state]) },
   ];
@@ -48,6 +49,7 @@ export function AdminBeneficiaries() {
     <DashboardLayout role="admin">
       <div className="space-y-5">
         <h1 className="text-3xl font-bold text-gray-900">{t("admin_beneficiaries")}</h1>
+        <BeneficiaryDailyLimits />
         <div className={card + " grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5"}>
           <label className="space-y-1 text-sm font-medium">
             <span>{t("users_search")}</span>
@@ -126,7 +128,7 @@ function BeneficiaryDetails({ id }) {
   }, [url, attempt]);
 
   const profile = record?.profile;
-  const association = record?.beneficiary_type === "association";
+  const association = ["association", "organization"].includes(record?.beneficiary_type);
   const details = association ? [
     ["users_org_name", profile?.org_name],
     ["users_license_number", profile?.license_number],
@@ -167,6 +169,7 @@ function BeneficiaryDetails({ id }) {
                 </div>
               )}
             </section>
+            <BeneficiaryDailyLimits beneficiary={record} onChange={(data) => setRecord((current) => ({ ...current, daily_limits: data }))} />
             <section className={card + " space-y-4"}>
               <h2 className="font-semibold text-gray-900">{t("donor_documents")}</h2>
               {Object.values(record.documents).some(Boolean) ? (
@@ -245,7 +248,7 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
 
 function BeneficiaryType({ type }) {
   const { t } = useLang();
-  const color = type === "association" ? "bg-violet-50 text-violet-800"
+  const color = ["association", "organization"].includes(type) ? "bg-violet-50 text-violet-800"
     : type === "individual" ? "bg-sky-50 text-sky-800" : "bg-gray-100 text-gray-700";
   return (
     <span className={"inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + color}>

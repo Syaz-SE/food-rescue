@@ -35,7 +35,7 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
   const [progress, setProgress] = useState(null);
   const submitting = useRef(false);
 
-  const association = type === "association";
+  const association = ["association", "organization"].includes(type);
   const documentNames = association ? [...identityDocuments, "registration_document"] : identityDocuments;
 
   const submit = async (event) => {
@@ -84,6 +84,7 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
           <option value="">{t("beneficiary_choose_type")}</option>
           <option value="individual">{t("beneficiary_type_individual")}</option>
           <option value="association">{t("beneficiary_type_association")}</option>
+          <option value="organization">{t("beneficiary_type_organization")}</option>
         </select>
         {errors.beneficiary_type && <span className="text-rose-700">{formatApiError(errors.beneficiary_type)}</span>}
       </label>

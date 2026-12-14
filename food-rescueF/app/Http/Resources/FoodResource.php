@@ -8,6 +8,7 @@ class FoodResource extends JsonResource
 {
     public function toArray($request): array
     {
+        $at = $request->attributes->get('monitoring_time') ?? now();
         return [
             'id' => $this->id,
             'title' => $this->title,
@@ -15,6 +16,8 @@ class FoodResource extends JsonResource
             'quantity' => $this->quantity,
             'original_quantity' => $this->original_quantity,
             'remaining_quantity' => $this->remaining_quantity,
+            'reserved_quantity' => $this->reserved_quantity,
+            'received_quantity' => $this->received_quantity,
             'unit' => $this->unit,
             'category_id' => $this->category_id,
             'category' => $this->whenLoaded('category', fn () => $this->category?->only(['category_id', 'category_name', 'category_name_ar'])),
@@ -24,7 +27,9 @@ class FoodResource extends JsonResource
             'price' => (float) $this->price,
             'location' => $this->location,
             'image_url' => $this->image_url,
-            'status' => $this->status,
+            'status' => $this->resource->currentStatus($at),
+            'expiration_condition' => $this->resource->expirationCondition($at),
+            'seconds_until_expiry' => $this->expiry_datetime === null ? null : $this->expiry_datetime->getTimestamp() - $at->getTimestamp(),
             'restaurant_id' => $this->user_id,
             'restaurant_name' => optional($this->restaurant)->full_name,
             'created_at' => optional($this->created_at)->toIso8601String(),

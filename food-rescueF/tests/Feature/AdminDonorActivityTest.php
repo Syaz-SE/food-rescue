@@ -78,6 +78,7 @@ class AdminDonorActivityTest extends TestCase
         $outsider = $this->user('restaurant', 'outside@example.test');
         $outsider->foods()->create($base + ['quantity' => '100 kg']);
 
+        $this->travelTo(Carbon::parse('2025-05-11 01:00:00 UTC'));
         $api = "/admin/donors/{$donor->id}";
         $this->requested('GET', $api, [], $admin)->assertOk()->assertJsonPath('donation_count', 4)
             ->assertJsonPath('donation_statistics', [
@@ -104,7 +105,7 @@ class AdminDonorActivityTest extends TestCase
             ->assertJsonPath('data.0.remaining_quantity', '0.000');
         $this->requested('GET', "$api/donations?category_id=$dairy&submitted_to=2025-05-10", [], $admin)
             ->assertOk()->assertJsonPath('total', 0);
-        $this->requested('GET', "$api/donations?status=cancelled&sort=invalid&submitted_from=2025-05-11&submitted_to=2025-05-10", [], $admin)
+        $this->requested('GET', "$api/donations?status=invalid&sort=invalid&submitted_from=2025-05-11&submitted_to=2025-05-10", [], $admin)
             ->assertUnprocessable()->assertJsonValidationErrors(['status', 'sort', 'submitted_to']);
         $this->requested('POST', '/food', $base + ['original_quantity' => -2, 'unit' => 'unknown', 'category_id' => 1000], $token)
             ->assertUnprocessable()->assertJsonValidationErrors(['original_quantity', 'unit', 'category_id']);
@@ -112,6 +113,7 @@ class AdminDonorActivityTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('expiry_datetime');
         $this->assertDatabaseHas('foods', ['id' => $first, 'user_id' => $donor->id, 'category_id' => $bakery]);
         $this->assertTrue(Food::findOrFail($first)->donorOrganization->is($donor->donorOrganization));
+        $this->travelBack();
     }
 
     public function test_activation_preserves_review_and_donations_and_blocks_an_existing_web_session(): void

@@ -14,6 +14,9 @@ class Beneficiary extends Model
     public const LEGACY = 'legacy';
     public const INDIVIDUAL = 'individual';
     public const ASSOCIATION = 'association';
+    public const ORGANIZATION = 'organization';
+    public const INSTITUTIONS = [self::ASSOCIATION, self::ORGANIZATION];
+    public const TYPES = [self::INDIVIDUAL, ...self::INSTITUTIONS];
 
     protected $primaryKey = 'beneficiary_id';
 
@@ -37,19 +40,19 @@ class Beneficiary extends Model
 
     public function reviewStatus(): string
     {
-        return $this->review_status ?? ($this->beneficiary_type === self::ASSOCIATION ? self::INCOMPLETE : self::LEGACY);
+        return $this->review_status ?? (in_array($this->beneficiary_type, self::INSTITUTIONS, true) ? self::INCOMPLETE : self::LEGACY);
     }
 
     public function blocksAccess(): bool
     {
         return $this->review_status === self::INCOMPLETE
-            || ($this->beneficiary_type === self::ASSOCIATION && $this->review_status !== self::APPROVED);
+            || (in_array($this->beneficiary_type, self::INSTITUTIONS, true) && $this->review_status !== self::APPROVED);
     }
 
     public function scopeBlocksAccess(Builder $query): Builder
     {
         return $query->where(fn (Builder $status) => $status->where('review_status', self::INCOMPLETE)
-            ->orWhere(fn (Builder $association) => $association->where('beneficiary_type', self::ASSOCIATION)
+            ->orWhere(fn (Builder $association) => $association->whereIn('beneficiary_type', self::INSTITUTIONS)
                 ->where(fn (Builder $review) => $review->whereNull('review_status')->orWhere('review_status', '!=', self::APPROVED))));
     }
 

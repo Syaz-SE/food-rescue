@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Beneficiary;
 use App\Models\User;
 use App\Services\BeneficiaryRegistrationService;
+use App\Services\BeneficiaryLimits;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -16,7 +17,7 @@ class AdminBeneficiaryController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
-            'type' => ['nullable', Rule::in([Beneficiary::INDIVIDUAL, Beneficiary::ASSOCIATION])],
+            'type' => ['nullable', Rule::in(Beneficiary::TYPES)],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
             'review_status' => ['nullable', Rule::in([Beneficiary::INCOMPLETE, Beneficiary::PENDING, Beneficiary::APPROVED, Beneficiary::REJECTED, Beneficiary::LEGACY])],
             'page' => ['sometimes', 'integer', 'min:1'],
@@ -45,13 +46,13 @@ class AdminBeneficiaryController extends Controller
         $review = $filters['review_status'] ?? null;
         if ($review === Beneficiary::LEGACY) {
             $users->whereDoesntHave('beneficiary', fn (Builder $profile) => $profile->whereNotNull('review_status')
-                ->orWhere('beneficiary_type', Beneficiary::ASSOCIATION));
+                ->orWhereIn('beneficiary_type', Beneficiary::INSTITUTIONS));
         } elseif ($review !== null) {
             $users->whereHas('beneficiary', function (Builder $profile) use ($review) {
                 $profile->where('review_status', $review);
                 if ($review === Beneficiary::INCOMPLETE) {
                     $profile->orWhere(fn (Builder $legacy) => $legacy->whereNull('review_status')
-                        ->where('beneficiary_type', Beneficiary::ASSOCIATION));
+                        ->whereIn('beneficiary_type', Beneficiary::INSTITUTIONS));
                 }
             });
         }
@@ -69,6 +70,7 @@ class AdminBeneficiaryController extends Controller
         return $this->privateJson($summary + [
             'phone_number' => $profile?->phone_number ?? $user->phone,
             'profile' => $profile?->only([...BeneficiaryRegistrationService::PROFILE_FIELDS, 'national_id', 'is_verified', 'reviewed_by']),
+            'daily_limits' => app(BeneficiaryLimits::class)->describe($profile),
             'documents' => $profile ? $service->documents($profile) : [],
         ]);
     }

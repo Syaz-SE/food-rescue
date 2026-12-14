@@ -15,6 +15,9 @@ class FoodRequest extends Model
 
     protected $table = 'requests';
 
+    public const STATUSES = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'cancelled'];
+    public const RESERVED = ['accepted', 'in_progress'];
+
     protected $fillable = [
         'food_id',
         'beneficiary_id',
@@ -22,7 +25,19 @@ class FoodRequest extends Model
         'notes',
         'delivery_address',
         'status',
+        'requested_quantity',
+        'received_quantity',
+        'unit',
+        'beneficiary_type',
+        'rejection_reason',
     ];
+
+    protected $casts = ['requested_quantity' => 'decimal:3', 'received_quantity' => 'decimal:3'];
+
+    public function unreceived(): ?float
+    {
+        return $this->requested_quantity === null ? null : round((float) $this->requested_quantity - (float) $this->received_quantity, 3);
+    }
 
     public function food()
     {
