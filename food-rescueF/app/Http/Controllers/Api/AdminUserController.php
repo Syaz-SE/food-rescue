@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\DonorOrganization;
+use App\Models\Beneficiary;
 use App\Models\User;
 use App\Services\DonorOrganizationService;
+use App\Services\BeneficiaryLimits;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -94,7 +96,7 @@ class AdminUserController extends Controller
                 }
                 $user->fill(Arr::only($data, ['full_name', 'email']))->save();
                 if (!empty($data['profile'])) {
-                    $this->updateProfile($user, $data['profile'], $organizations);
+                    $this->updateProfile($user, $data['profile'], $organizations, $request->user()->id);
                 }
 
                 return $user->fresh();
@@ -194,7 +196,7 @@ class AdminUserController extends Controller
             ] : [],
             'beneficiary' => [
                 'org_name' => ['nullable', 'string', 'max:255'],
-                'beneficiary_type' => ['nullable', Rule::in(['individual', 'association'])],
+                'beneficiary_type' => ['nullable', Rule::in(Beneficiary::TYPES)],
                 'family_members_count' => ['nullable', 'integer', 'between:1,65535'],
                 'priority_level' => ['nullable', Rule::in(['low', 'normal', 'high'])],
                 'daily_limit' => ['nullable', 'integer', 'between:0,2147483647'],
@@ -215,7 +217,7 @@ class AdminUserController extends Controller
         };
         if ($editing && $user->role === 'beneficiary') {
             $profile = $user->beneficiary;
-            if ($profile?->review_status !== null || $profile?->beneficiary_type === 'association') {
+            if ($profile?->review_status !== null || in_array($profile?->beneficiary_type, Beneficiary::INSTITUTIONS, true)) {
                 return Arr::only($rules, ['daily_limit', 'priority_level']);
             }
             unset($rules['is_verified']);
@@ -224,7 +226,7 @@ class AdminUserController extends Controller
         return $rules;
     }
 
-    private function updateProfile(User $user, array $data, DonorOrganizationService $organizations): void
+    private function updateProfile(User $user, array $data, DonorOrganizationService $organizations, int $actorId): void
     {
         if ($user->role === 'restaurant') {
             $organization = $user->donorOrganization;
@@ -240,9 +242,14 @@ class AdminUserController extends Controller
 
         $profile = $user->role === 'beneficiary' ? $user->beneficiary()->firstOrNew() : $user->volunteer()->firstOrNew();
         if ($profile->exists || array_filter($data, fn ($value) => $value !== null)) {
+            $previousLimit = $profile instanceof Beneficiary ? $profile->daily_limit : null;
             $profile->fill($data);
             if ($profile->isDirty()) {
                 $profile->save();
+                if ($profile instanceof Beneficiary) {
+                    app(BeneficiaryLimits::class)->audit($profile->beneficiary_type ?? Beneficiary::INDIVIDUAL,
+                        $profile->getKey(), $previousLimit, $profile->daily_limit, $actorId);
+                }
                 $user->touch();
             }
         }

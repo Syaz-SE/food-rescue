@@ -14,6 +14,7 @@ export function Topbar() {
   const [unreadCount, setUnreadCount] = useState(0);
   const notificationRequest = useRef(null);
   const userId = user?.id;
+  const isAdmin = user?.role === "admin";
 
   useEffect(() => {
     if (!userId) {
@@ -21,17 +22,25 @@ export function Topbar() {
       setUnreadCount(0);
       return;
     }
-    const request = new AbortController();
-    notificationRequest.current = request;
-    api
-      .get("/notifications", { signal: request.signal })
-      .then(({ data }) => {
-        setNotifications(data.notifications || []);
-        setUnreadCount(data.unread_count || 0);
-      })
-      .catch(() => {});
-    return () => request.abort();
-  }, [userId]);
+    const load = () => {
+      notificationRequest.current?.abort();
+      const request = new AbortController();
+      notificationRequest.current = request;
+      api.get("/notifications", { signal: request.signal })
+        .then(({ data }) => {
+          if (request.signal.aborted) return;
+          setNotifications(data.notifications || []);
+          setUnreadCount(data.unread_count || 0);
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = isAdmin ? window.setInterval(() => { if (!document.hidden) load(); }, 30000) : null;
+    return () => {
+      notificationRequest.current?.abort();
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [userId, isAdmin]);
 
   const handleLogout = async () => {
     notificationRequest.current?.abort();
@@ -43,6 +52,7 @@ export function Topbar() {
     if (!n.read_at) {
       try {
         await api.patch(`/notifications/${n.id}/read`);
+        notificationRequest.current?.abort();
         setNotifications((prev) =>
           prev.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x))
         );
@@ -58,6 +68,7 @@ export function Topbar() {
   const markAllRead = async () => {
     try {
       await api.post("/notifications/read-all");
+      notificationRequest.current?.abort();
       setNotifications((prev) => prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
       setUnreadCount(0);
     } catch {}
@@ -146,6 +157,10 @@ export function Topbar() {
                             <p className="text-xs text-gray-800 leading-relaxed">
                               {lang === "ar" ? n.data?.message_ar : n.data?.message_en || n.data?.message_ar}
                             </p>
+                            {n.data?.food_id && <p className="mt-1 text-xs text-gray-600">
+                              {t("food_state_" + n.data.status)} · {t("donation_remaining_quantity")} {n.data.remaining_quantity ?? "—"}
+                              {n.data.unit && " " + t("donation_unit_" + n.data.unit)}
+                            </p>}
                             <span className="text-[11px] text-gray-400 mt-1 block">
                               {new Date(n.created_at).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US")}
                             </span>

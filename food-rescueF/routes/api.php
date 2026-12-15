@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminBeneficiaryController;
+use App\Http\Controllers\Api\AdminBeneficiaryLimitController;
 use App\Http\Controllers\Api\AdminDonorController;
+use App\Http\Controllers\Api\AdminFoodMonitoringController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BeneficiaryRegistrationController;
@@ -66,12 +68,15 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/requests/restaurant', [RequestController::class, 'forRestaurant']);
         Route::patch('/requests/{id}/accept', [RequestController::class, 'accept']);
         Route::patch('/requests/{id}/reject', [RequestController::class, 'reject']);
+        Route::patch('/requests/{id}/donor-cancel', [RequestController::class, 'cancel'])->whereNumber('id');
     });
 
     // Beneficiary
     Route::middleware(['role:beneficiary', 'terms.accepted'])->group(function () {
         Route::post('/requests', [RequestController::class, 'store']);
         Route::get('/requests/mine', [RequestController::class, 'mine']);
+        Route::patch('/requests/{id}/cancel', [RequestController::class, 'cancel'])->whereNumber('id');
+        Route::patch('/requests/{id}/receive', [RequestController::class, 'receive'])->whereNumber('id');
     });
 
     // Volunteer
@@ -84,6 +89,10 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Admin
     Route::middleware('role:admin')->prefix('admin')->group(function () {
+        Route::get('/beneficiary-limits', [AdminBeneficiaryLimitController::class, 'index']);
+        Route::put('/beneficiary-limits/{type}', [AdminBeneficiaryLimitController::class, 'updateDefault'])
+            ->whereIn('type', \App\Models\Beneficiary::TYPES);
+        Route::put('/beneficiaries/{id}/daily-limit', [AdminBeneficiaryLimitController::class, 'updateOverride'])->whereNumber('id');
         Route::get('/beneficiaries', [AdminBeneficiaryController::class, 'index']);
         Route::get('/beneficiaries/{id}', [AdminBeneficiaryController::class, 'show'])->whereNumber('id');
         Route::get('/beneficiaries/{id}/documents/{document}', [AdminBeneficiaryController::class, 'document'])
@@ -105,6 +114,10 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::delete('/users/{id}', [AdminController::class, 'deleteUser']);
         Route::get('/foods', [AdminController::class, 'foods']);
         Route::get('/requests', [AdminController::class, 'requests']);
+        Route::get('/foods/monitor', [AdminFoodMonitoringController::class, 'foods']);
+        Route::get('/foods/{id}', [AdminFoodMonitoringController::class, 'food'])->whereNumber('id');
+        Route::get('/requests/monitor', [AdminFoodMonitoringController::class, 'requests']);
+        Route::get('/requests/{id}', [AdminFoodMonitoringController::class, 'benefit'])->whereNumber('id');
         Route::get('/deliveries', [AdminController::class, 'deliveries']);
         Route::get('/analytics', [AdminController::class, 'analytics']);
         Route::get('/terms/outdated-users', [TermsController::class, 'outdatedUsers']);

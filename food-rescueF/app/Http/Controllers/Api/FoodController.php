@@ -6,9 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\FoodResource;
 use App\Models\Food;
 use App\Models\FoodCategory;
+use App\Models\FoodRequest;
+use App\Services\FoodAllocations;
 use App\Support\DonationQuantity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -19,7 +22,13 @@ class FoodController extends Controller
     {
         $query = Food::query()->with('restaurant');
         $status = $request->query('status', 'available');
-        $query->where('status', $status);
+        if ($status === 'available') {
+            $query->requestable(now());
+        } elseif (in_array($status, Food::STATUSES, true)) {
+            $query->currentStatus($status, now());
+        } else {
+            return response()->json([]);
+        }
 
         if ($q = $request->query('q')) {
             $query->where(function ($w) use ($q) {
@@ -45,14 +54,14 @@ class FoodController extends Controller
     public function categories()
     {
         return response()->json([
-            'categories' => FoodCategory::orderBy('category_id')->get(['category_id', 'category_name', 'category_name_ar']),
+            'categories' => FoodCategory::orderBy('category_id')->get(['category_id', 'category_name', 'category_name_ar', 'meal_based']),
             'units' => DonationQuantity::UNITS,
         ]);
     }
 
     public function show($id)
     {
-        $food = Food::with('restaurant')->findOrFail($id);
+        $food = Food::with(['restaurant', 'category'])->where('status', '!=', 'cancelled')->findOrFail($id);
         return new FoodResource($food);
     }
 
@@ -69,21 +78,54 @@ class FoodController extends Controller
 
     public function update(Request $request, $id)
     {
-        $food = Food::findOrFail($id);
+        // Donor write middleware wraps this call in a transaction.
+        $food = Food::lockForUpdate()->findOrFail($id);
         if ($food->user_id !== $request->user()->id) {
             return response()->json(['detail' => 'Not your listing'], 403);
         }
-        $food->update($this->validateInput($request, $food));
+        abort_if($food->status === 'cancelled', 409, 'A cancelled donation cannot be edited.');
+        $food->fill($this->validateInput($request, $food));
+        $changedAmount = $food->isDirty(['original_quantity', 'unit'])
+            || ($food->original_quantity === null && $food->isDirty('quantity'));
+        if ($changedAmount) {
+            abort_if($food->status !== 'available' || $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED])->exists(),
+                409, 'Quantities cannot change while requests or allocations are active.');
+            $food->forceFill([
+                'remaining_quantity' => $food->original_quantity,
+                'reserved_quantity' => $food->original_quantity === null ? null : 0,
+                'received_quantity' => $food->original_quantity === null ? null : 0,
+            ]);
+        } else {
+            $food->quantity = $food->getRawOriginal('quantity');
+        }
+        if ($food->isDirty('expiry_datetime')) {
+            DB::table('donation_expiration_changes')->insert([
+                'food_id' => $food->id,
+                'actor_id' => $request->user()->id,
+                'previous_expiry' => $food->getRawOriginal('expiry_datetime'),
+                'new_expiry' => $food->expiry_datetime,
+                'created_at' => now(),
+            ]);
+            ++$food->expiry_version;
+        }
+        $food->save();
         return new FoodResource($food->load(['restaurant', 'category']));
     }
 
-    public function destroy(Request $request, $id)
+    public function destroy(Request $request, $id, FoodAllocations $allocations)
     {
-        $food = Food::findOrFail($id);
+        $food = Food::lockForUpdate()->findOrFail($id);
         if ($food->user_id !== $request->user()->id) {
             return response()->json(['detail' => 'Not your listing'], 403);
         }
-        $food->delete();
+        abort_if($food->status === 'completed', 409, 'A fully received donation cannot be cancelled.');
+        $active = $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED]);
+        abort_if((clone $active)->whereHas('delivery', fn ($delivery) => $delivery->where('status', 'picked_up'))->exists(),
+            409, 'A picked-up delivery must be closed before cancelling the donation.');
+        foreach ($active->lockForUpdate()->get() as $benefit) {
+            $allocations->cancel($food, $benefit);
+        }
+        $food->update(['status' => 'cancelled']);
         return response()->json(['ok' => true]);
     }
 
@@ -93,8 +135,9 @@ class FoodController extends Controller
         $base = Food::where('user_id', $uid);
         return response()->json([
             'total' => (clone $base)->count(),
-            'available' => (clone $base)->where('status', 'available')->count(),
-            'reserved' => (clone $base)->where('status', 'reserved')->count(),
+            'available' => (clone $base)->requestable(now())->count(),
+            'reserved' => (clone $base)->where('reserved_quantity', '>', 0)->unexpired(now())->count()
+                + (clone $base)->where('status', 'reserved')->whereNull('reserved_quantity')->unexpired(now())->count(),
             'completed' => (clone $base)->where('status', 'completed')->count(),
             'pending_requests' => \App\Models\FoodRequest::whereIn('food_id', (clone $base)->pluck('id'))
                 ->where('status', 'pending')->count(),
@@ -116,16 +159,22 @@ class FoodController extends Controller
             'price' => ['nullable', 'numeric', 'min:0'],
             'location' => ['required', 'string', 'max:255'],
             'image_url' => ['nullable', 'string', 'max:1024'],
-            'status' => ['nullable', Rule::in(Food::STATUSES)],
         ]);
         if (isset($data['original_quantity'])) {
             $quantity = rtrim(rtrim(number_format((float) $data['original_quantity'], 3, '.', ''), '0'), '.');
             $data['quantity'] = $quantity.' '.$data['unit'];
         } else {
-            unset($data['original_quantity'], $data['unit']);
+            $data = array_replace($data, DonationQuantity::fromText($data['quantity']) ?? ['original_quantity' => null, 'unit' => null]);
         }
-        if (!isset($data['status'])) {
-            unset($data['status']);
+        $category = $data['category_id'] ?? (array_key_exists('category_id', $data) ? null : $food?->category_id);
+        if ($category && FoodCategory::findOrFail($category)->meal_based
+            && ($data['unit'] !== 'meal' || floor((float) $data['original_quantity']) !== (float) $data['original_quantity'])
+            && ($food === null || $category != $food->category_id || $data['quantity'] !== $food->quantity)) {
+            throw ValidationException::withMessages(['original_quantity' => 'Ready meals must be entered as a whole number of meals. Each meal serves two people.']);
+        }
+        if ($data['unit'] === 'meal' && floor((float) $data['original_quantity']) !== (float) $data['original_quantity']
+            && $data['quantity'] !== $food?->quantity) {
+            throw ValidationException::withMessages(['original_quantity' => 'Enter a whole number of meals.']);
         }
         foreach (['prep_datetime', 'expiry_datetime'] as $field) {
             if (isset($data[$field])) {

@@ -37,12 +37,12 @@ class BeneficiaryRegistrationController extends Controller
         abort_if($request->query->count(), 422, 'Use the request body for registration credentials.');
         $credentials = $request->validate(['account_email' => ['required', 'email'], 'password' => ['required', 'string']]);
         $user = $this->applicant($request, $credentials['account_email'], $credentials['password']);
-        $association = $request->input('beneficiary_type') === Beneficiary::ASSOCIATION;
+        $association = in_array($request->input('beneficiary_type'), Beneficiary::INSTITUTIONS, true);
         $identity = ['sometimes', 'bail', 'required', 'file', 'mimetypes:image/jpeg,image/png',
             'extensions:jpg,jpeg,png', 'dimensions:min_width=1,min_height=1', 'max:3072'];
 
         $rules = [
-            'beneficiary_type' => ['required', Rule::in([Beneficiary::INDIVIDUAL, Beneficiary::ASSOCIATION])],
+            'beneficiary_type' => ['required', Rule::in(Beneficiary::TYPES)],
             'version' => ['required', 'integer', 'min:0'],
             'phone_number' => ['required', 'string', 'regex:/\A\+?[0-9]{7,15}\z/'],
             'national_id' => ['required', 'string', 'regex:/\A[0-9]{6,20}\z/'],

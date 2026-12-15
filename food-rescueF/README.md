@@ -92,6 +92,16 @@ Visit **http://localhost:8000** → React landing page. All pages route through 
 > visit `http://food-rescue.test` (auto-virtual-host), then run the migrate /
 > npm install / npm run build steps from the Laragon terminal.
 
+## Donation expiration scheduler
+
+Run the Laravel scheduler alongside the local web server to generate expiration
+notifications and close expired reservations every minute.
+
+    php artisan schedule:work
+
+For a deployed instance, configure its scheduler to run the Artisan schedule:run command
+every minute. Alerts appear in the existing administrator notification menu.
+
 ## Demo credentials
 
 | Role | Email | Password |

@@ -2,8 +2,10 @@ import React, { useEffect, useState } from "react";
 import { DashboardLayout } from "../components/Layout";
 import { StatusBadge, StatusTracker } from "../components/Status";
 import { EmptyState } from "./Browse";
+import ReceiptForm from "../components/ReceiptForm";
+import { toast } from "sonner";
 import { useLang } from "../context/LangContext";
-import { api } from "../lib/api";
+import { api, formatApiError } from "../lib/api";
 
 export default function MyRequests() {
   const { t, lang } = useLang();
@@ -11,8 +13,20 @@ export default function MyRequests() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get("/requests/mine").then(({ data }) => setItems(data)).finally(() => setLoading(false));
+    api.get("/requests/mine").then(({ data }) => setItems(data))
+      .catch(() => toast.error(t("donor_load_failed"))).finally(() => setLoading(false));
   }, []);
+
+  async function change(id, action, payload = {}) {
+    if (action === "cancel" && !window.confirm(t("benefit_cancel_confirm"))) return;
+    try {
+      const { data } = await api.patch("/requests/" + id + "/" + action, payload);
+      setItems((rows) => rows.map((row) => row.id === data.id ? data : row));
+      toast.success(t("benefit_updated"));
+    } catch (error) {
+      toast.error(formatApiError(error.response?.data?.errors ?? error.response?.data?.message ?? t("donor_action_failed")));
+    }
+  }
 
   return (
     <DashboardLayout role="beneficiary">
@@ -42,11 +56,19 @@ export default function MyRequests() {
                   <p className="text-xs text-gray-400 mt-1">
                     {t("requested_on")}: {new Date(r.created_at).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
                   </p>
+                  {r.requested_quantity != null && <p className="text-sm text-gray-700">{t("benefit_quantity")} {r.requested_quantity} {t("donation_unit_" + r.unit)}</p>}
+                  {r.received_quantity != null && <p className="text-sm text-gray-700">{t("donation_received_quantity")} {r.received_quantity}</p>}
+                  {r.rejection_reason && <p className="text-sm text-gray-700">{t("rejection_reason")} · {r.rejection_reason}</p>}
                 </div>
               </div>
-              {r.type === "delivery" && ["accepted", "on_the_way", "picked_up", "delivered"].includes(r.status) && (
+              {["pending", "accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
+                <button type="button" className="mt-3 text-sm text-rose-700 underline" onClick={() => change(r.id, "cancel")}>{t("benefit_cancel")}</button>
+              )}
+              {r.type === "pickup" && r.status === "accepted" && <div className="mt-4"><ReceiptForm benefit={r}
+                action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", payload)} /></div>}
+              {r.type === "delivery" && ["accepted", "in_progress", "completed"].includes(r.status) && (
                 <div className="mt-6 pt-6 border-t border-gray-100">
-                  <StatusTracker status={r.status} />
+                  <StatusTracker status={r.delivery_status ?? r.status} />
                 </div>
               )}
             </div>

@@ -4,6 +4,7 @@ import { Truck, MapPin, Package } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
 import { StatusBadge, StatusTracker } from "../components/Status";
 import { EmptyState } from "./Browse";
+import ReceiptForm from "../components/ReceiptForm";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 
@@ -38,13 +39,13 @@ export default function VolunteerDashboard({ tab = "available" }) {
     }
   };
 
-  const updateStatus = async (id, status) => {
+  const updateStatus = async (id, status, payload = {}) => {
     try {
-      await api.patch(`/deliveries/${id}/status`, { status });
+      await api.patch(`/deliveries/${id}/status`, { status, ...payload });
       toast.success("Status updated");
       load();
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.detail ?? err.response?.data?.message));
     }
   };
 
@@ -93,11 +94,12 @@ export default function VolunteerDashboard({ tab = "available" }) {
                 </div>
                 <div className="flex-1 min-w-[200px]">
                   <div className="flex items-center gap-3 flex-wrap">
-                    <h3 className="font-semibold text-gray-900">{r.food_title}</h3>
+                    <h3 className="font-semibold text-gray-900">{r.request?.food_title}</h3>
                     <StatusBadge status={r.status} />
                   </div>
-                  <p className="text-sm text-gray-500 mt-1">{t("from")}: {r.restaurant_name}</p>
-                  <p className="text-sm text-gray-500">{t("to")}: {r.delivery_address}</p>
+                  <p className="text-sm text-gray-500 mt-1">{t("from")}: {r.request?.restaurant_name}</p>
+                  <p className="text-sm text-gray-500">{t("to")}: {r.request?.delivery_address}</p>
+                  {r.request?.received_quantity != null && <p className="text-sm">{t("donation_received_quantity")} {r.request.received_quantity}</p>}
                 </div>
                 <div className="flex gap-2">
                   {r.status === "on_the_way" && (
@@ -105,16 +107,13 @@ export default function VolunteerDashboard({ tab = "available" }) {
                       {t("mark_picked_up")}
                     </button>
                   )}
-                  {r.status === "picked_up" && (
-                    <button onClick={() => updateStatus(r.id, "delivered")} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`delivered-${r.id}`}>
-                      {t("mark_delivered")}
-                    </button>
-                  )}
                 </div>
               </div>
-              <div className="mt-6 pt-6 border-t border-gray-100">
+              {r.status === "picked_up" && r.request && <div className="mt-3"><ReceiptForm benefit={r.request} action={t("mark_delivered")}
+                onSave={(payload) => updateStatus(r.id, "delivered", payload)} /></div>}
+              {r.status !== "cancelled" && <div className="mt-6 pt-6 border-t border-gray-100">
                 <StatusTracker status={r.status} />
-              </div>
+              </div>}
             </div>
           ))}
         </div>

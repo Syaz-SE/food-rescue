@@ -98,10 +98,11 @@ class AdminDonorController extends Controller
         ]);
         $donor = $this->donor($id);
         $foods = $donor->foods()->with('category');
-        foreach (['status', 'category_id'] as $field) {
-            if (isset($filters[$field])) {
-                $foods->where($field, $filters[$field]);
-            }
+        if (isset($filters['status'])) {
+            $foods->currentStatus($filters['status'], now());
+        }
+        if (isset($filters['category_id'])) {
+            $foods->where('category_id', $filters['category_id']);
         }
         if (isset($filters['submitted_from'])) {
             $foods->where('created_at', '>=', Carbon::parse($filters['submitted_from'], 'UTC')->startOfDay());
@@ -123,15 +124,17 @@ class AdminDonorController extends Controller
     private function statistics(User $donor): array
     {
         $counts = $donor->foods()->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
+        $activeCounts = $donor->foods()->whereIn('status', Food::LIVE)->unexpired(now())
+            ->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
         $quantities = $donor->foods()->whereNotNull('unit')->whereNotNull('original_quantity')
             ->selectRaw('unit, COUNT(*) AS total, ROUND(SUM(original_quantity), 3) AS original_quantity, ROUND(SUM(remaining_quantity), 3) AS remaining_quantity')
             ->groupBy('unit')->orderBy('unit')->get();
 
         return [
             'total' => (int) $counts->sum(),
-            'active' => (int) ($counts['available'] ?? 0) + (int) ($counts['reserved'] ?? 0),
-            'available' => (int) ($counts['available'] ?? 0),
-            'reserved' => (int) ($counts['reserved'] ?? 0),
+            'active' => (int) $activeCounts->sum(),
+            'available' => (int) ($activeCounts['available'] ?? 0),
+            'reserved' => (int) ($activeCounts['reserved'] ?? 0),
             'completed' => (int) ($counts['completed'] ?? 0),
             'unmeasured' => (int) $counts->sum() - (int) $quantities->sum('total'),
             'quantities' => $quantities->map(fn (Food $quantity) => $quantity->only(['unit', 'original_quantity', 'remaining_quantity'])),

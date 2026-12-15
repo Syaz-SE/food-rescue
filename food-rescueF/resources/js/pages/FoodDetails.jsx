@@ -17,6 +17,7 @@ export default function FoodDetails() {
   const [type, setType] = useState("pickup");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
+  const [quantity, setQuantity] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -27,13 +28,18 @@ export default function FoodDetails() {
     if (!user) return navigate("/login");
     if (user.role !== "beneficiary") return toast.error("Only beneficiaries can request.");
     if (type === "delivery" && !address.trim()) return toast.error("Delivery address is required.");
+    if (food.remaining_quantity != null && (!(Number(quantity) > 0) || Number(quantity) > Number(food.remaining_quantity)
+      || (food.unit === "meal" && !Number.isInteger(Number(quantity))))) {
+      return toast.error(t("benefit_quantity") + " · " + t("donation_remaining_quantity") + " " + food.remaining_quantity);
+    }
     setBusy(true);
     try {
-      await api.post("/requests", { food_id: id, type, delivery_address: type === "delivery" ? address : null, notes });
+      await api.post("/requests", { food_id: id, type, delivery_address: type === "delivery" ? address : null, notes,
+        requested_quantity: quantity === "" ? null : quantity });
       toast.success("Request sent!");
       navigate("/my-requests");
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.detail ?? err.response?.data?.message));
     } finally {
       setBusy(false);
     }
@@ -60,7 +66,7 @@ export default function FoodDetails() {
         </div>
         <div>
           <div className="flex items-center gap-3 mb-3">
-            <StatusBadge status={food.status} />
+            <StatusBadge donation status={food.status} />
             <span className="text-xs text-gray-400">{food.restaurant_name}</span>
           </div>
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{food.title}</h1>
@@ -73,9 +79,20 @@ export default function FoodDetails() {
             <Info label={t("price")} value={<span className="text-rose-600 font-semibold">{food.price > 0 ? `$${food.price.toFixed(2)}` : t("free")}</span>} />
           </div>
 
-          {food.status === "available" && (!user || user.role === "beneficiary") && (
+          {["available", "partially_reserved", "partially_received"].includes(food.status)
+            && (food.remaining_quantity == null || Number(food.remaining_quantity) > 0) && (!user || user.role === "beneficiary") && (
             <div className="mt-8 bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
               <h3 className="font-semibold text-gray-900 mb-4">{t("request_food")}</h3>
+              {food.remaining_quantity != null && (
+                <label className="mb-4 block space-y-1 text-sm font-medium">
+                  <span>{t("benefit_quantity")} · {t("donation_unit_" + food.unit)}</span>
+                  <input type="number" min={food.unit === "meal" ? "1" : "0.001"} max={food.remaining_quantity}
+                    step={food.unit === "meal" ? "1" : "0.001"} value={quantity} onChange={(e) => setQuantity(e.target.value)}
+                    className="w-full rounded-xl border border-gray-200 px-4 py-2" />
+                  <span className="block text-gray-600">{t("donation_remaining_quantity")} {food.remaining_quantity}
+                    {food.unit === "meal" && " · " + t("meal_capacity")}</span>
+                </label>
+              )}
               <div>
                 <span className="text-sm font-medium text-gray-700 mb-2 block">{t("request_type")}</span>
                 <div className="grid grid-cols-2 gap-3">

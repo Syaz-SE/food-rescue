@@ -117,7 +117,7 @@ class BeneficiaryRegistrationService
                 'reviewed_by' => $admin->id,
             ])->save();
 
-            if ($profile->beneficiary_type === Beneficiary::ASSOCIATION) {
+            if (in_array($profile->beneficiary_type, Beneficiary::INSTITUTIONS, true)) {
                 $user->tokens()->delete();
             }
             $user->notify(new BeneficiaryReviewNotification($approve));
@@ -140,6 +140,6 @@ class BeneficiaryRegistrationService
 
     private function documentKeys(string|null $type): array
     {
-        return $type === Beneficiary::ASSOCIATION ? self::DOCUMENTS : ['identity_front', 'identity_back'];
+        return in_array($type, Beneficiary::INSTITUTIONS, true) ? self::DOCUMENTS : ['identity_front', 'identity_back'];
     }
 }

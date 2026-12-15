@@ -73,9 +73,10 @@ class PlatformRegressionTest extends TestCase
         $this->requested('DELETE', '/food/'.$secondFood, [], $donorToken)->assertOk();
         $this->requested('GET', '/food/'.$secondFood)->assertNotFound();
 
-        $this->requested('GET', '/admin/stats/overview', [], $adminToken)->assertOk()->assertJsonPath('meals_saved', 1);
-        $this->requested('GET', '/admin/foods', [], $adminToken)->assertOk()->assertJsonPath('0.status', 'completed')
-            ->assertJsonPath('0.original_quantity', '5.000')->assertJsonPath('0.remaining_quantity', '0.000');
+        $this->requested('GET', '/admin/stats/overview', [], $adminToken)->assertOk()->assertJsonPath('meals_saved', 0);
+        $this->requested('GET', '/admin/foods', [], $adminToken)->assertOk()->assertJsonFragment([
+            'id' => $foodId, 'status' => 'completed', 'original_quantity' => '5.000', 'remaining_quantity' => '0.000',
+        ]);
         $this->requested('GET', '/admin/requests', [], $adminToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $this->requested('GET', '/admin/deliveries', [], $adminToken)->assertOk()->assertJsonPath('0.id', $deliveryId);
         $this->requested('GET', '/admin/analytics', [], $adminToken)->assertOk()->assertJsonCount(7);

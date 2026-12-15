@@ -158,10 +158,10 @@ function RestaurantOperations({ tab, onAccessDenied }) {
   };
 
   const del = async (id) => {
-    if (!window.confirm("Delete this listing?")) return;
+    if (!window.confirm(t("food_cancel_confirm"))) return;
     try {
       await api.delete(`/food/${id}`);
-      toast.success("Deleted");
+      toast.success(t("benefit_updated"));
       load();
     } catch (error) {
       handleError(error);
@@ -183,8 +183,15 @@ function RestaurantOperations({ tab, onAccessDenied }) {
 
   const decide = async (id, action) => {
     try {
-      await api.patch(`/requests/${id}/${action}`);
-      toast.success(action === "accept" ? "Accepted" : "Rejected");
+      if (action === "donor-cancel" && !window.confirm(t("benefit_cancel_confirm"))) return;
+      let payload;
+      if (action === "reject") {
+        const reason = window.prompt(t("rejection_reason"));
+        if (reason === null) return;
+        payload = { reason: reason.trim() || null };
+      }
+      await api.patch(`/requests/${id}/${action}`, payload);
+      toast.success(t("benefit_updated"));
       load();
     } catch (err) {
       handleError(err);
@@ -246,7 +253,7 @@ function RestaurantOperations({ tab, onAccessDenied }) {
                       <td className="p-4 text-rose-600 font-medium">
                         {f.price > 0 ? `$${f.price.toFixed(2)}` : t("free")}
                       </td>
-                      <td className="p-4"><StatusBadge status={f.status} /></td>
+                      <td className="p-4"><StatusBadge donation status={f.status} /></td>
                       <td className="p-4 text-end">
                         <div className="inline-flex gap-2">
                           <button onClick={() => edit(f)} className="p-2 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50" data-testid={`edit-${f.id}`}>
@@ -297,6 +304,9 @@ function RestaurantOperations({ tab, onAccessDenied }) {
                       </button>
                     </div>
                   )}
+                  {["accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
+                    <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
+                  )}
                 </div>
               ))}
             </div>
@@ -314,7 +324,12 @@ function RestaurantOperations({ tab, onAccessDenied }) {
               {t("donor_load_failed")} <button type="button" className="underline" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>{t("donor_retry")}</button>
             </p>}
             <Select label={t("donation_category")} value={form.category_id} required={!editingId} testid="food-category"
-              onChange={(v) => setForm({ ...form, category_id: v })}>
+              onChange={(v) => {
+                const mealBased = catalog?.categories.find((item) => String(item.category_id) === v)?.meal_based;
+                if (mealBased) setStructuredQuantity(true);
+                setForm({ ...form, category_id: v, unit: mealBased ? "meal" : form.unit,
+                  original_quantity: mealBased && form.unit !== "meal" ? "" : form.original_quantity });
+              }}>
               <option value="">{t("donation_choose_category")}</option>
               {catalog?.categories.map((category) => (
                 <option key={category.category_id} value={category.category_id}>{lang === "ar" ? category.category_name_ar : category.category_name}</option>
@@ -322,11 +337,12 @@ function RestaurantOperations({ tab, onAccessDenied }) {
             </Select>
             {structuredQuantity ? (
               <div className="grid grid-cols-2 gap-3">
-                <Input label={t("donation_original_quantity")} type="number" min="0.001" max="999999999.999" step="0.001" required
+                <Input label={t("donation_original_quantity")} type="number" min={form.unit === "meal" ? "1" : "0.001"} max="999999999.999" step={form.unit === "meal" ? "1" : "0.001"} required
                   value={form.original_quantity} onChange={(v) => setForm({ ...form, original_quantity: v })} testid="food-qty" />
                 <Select label={t("donation_unit")} required value={form.unit} testid="food-unit" onChange={(v) => setForm({ ...form, unit: v })}>
                   <option value="">{t("donation_choose_unit")}</option>
-                  {catalog?.units.map((unit) => <option key={unit} value={unit}>{t("donation_unit_" + unit)}</option>)}
+                  {catalog?.units.filter((unit) => unit === "meal" || !catalog.categories.find((item) => String(item.category_id) === String(form.category_id))?.meal_based)
+                    .map((unit) => <option key={unit} value={unit}>{t("donation_unit_" + unit)}</option>)}
                 </Select>
               </div>
             ) : (
@@ -335,6 +351,7 @@ function RestaurantOperations({ tab, onAccessDenied }) {
                 <button type="button" onClick={() => setStructuredQuantity(true)} className="text-sm text-rose-700 underline">{t("donation_define_quantity")}</button>
               </div>
             )}
+            {form.unit === "meal" && <p className="text-sm text-gray-600">{t("meal_capacity")}</p>}
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label={t("donation_prep_datetime")} type="datetime-local" step="1"
                 value={form.prep_datetime} onChange={(v) => setForm({ ...form, prep_datetime: v })} testid="food-prep" />
