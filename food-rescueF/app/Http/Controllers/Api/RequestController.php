@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class RequestController extends Controller
 {
-    private const RELATIONS = ['food.restaurant', 'food.category', 'beneficiary', 'delivery.volunteer'];
+    private const RELATIONS = ['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer'];
 
     public function store(Request $request, BeneficiaryLimits $limits, FoodAllocations $allocations)
     {
@@ -82,9 +82,32 @@ class RequestController extends Controller
 
     public function forRestaurant(Request $request)
     {
-        $items = FoodRequest::with(self::RELATIONS)->whereHas('food', fn ($food) => $food->where('user_id', $request->user()->id))->latest()->get();
+        $query = FoodRequest::with(self::RELATIONS)
+            ->whereHas('food', fn ($food) => $food->where('user_id', $request->user()->id));
 
-        return RequestResource::collection($items);
+        if ($foodId = $request->query('food_id')) {
+            $query->where('food_id', (int) $foodId);
+        }
+        if ($status = $request->query('status')) {
+            if (in_array($status, FoodRequest::STATUSES, true)) {
+                $query->where('status', $status);
+            }
+        }
+        if ($type = $request->query('type')) {
+            if (in_array($type, ['pickup', 'delivery'], true)) {
+                $query->where('type', $type);
+            }
+        }
+        if (($q = trim((string) $request->query('q', ''))) !== '') {
+            $query->where(function ($w) use ($q) {
+                $w->whereHas('food', fn ($f) => $f->where('title', 'like', "%$q%"))
+                    ->orWhereHas('beneficiary', fn ($b) => $b->where('full_name', 'like', "%$q%"))
+                    ->orWhere('delivery_address', 'like', "%$q%")
+                    ->orWhere('notes', 'like', "%$q%");
+            });
+        }
+
+        return RequestResource::collection($query->latest()->get());
     }
 
     public function accept(Request $request, int $id, FoodAllocations $allocations)

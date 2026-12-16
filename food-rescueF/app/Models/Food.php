@@ -130,4 +130,37 @@ class Food extends Model
     {
         return $this->belongsTo(DonorOrganization::class, 'user_id', 'user_id');
     }
+
+    public function hasStartedReceipt(): bool
+    {
+        if (in_array($this->status, ['partially_received', 'completed'], true) || (float) $this->received_quantity > 0) {
+            return true;
+        }
+        if (isset($this->completed_requests_count, $this->picked_up_deliveries_count)) {
+            return (int) $this->completed_requests_count > 0 || (int) $this->picked_up_deliveries_count > 0;
+        }
+
+        return $this->requests()->where('status', 'completed')->exists()
+            || $this->requests()->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['picked_up', 'delivered']))->exists();
+    }
+
+    public function isEditable(): bool
+    {
+        return $this->status !== 'cancelled' && !$this->hasStartedReceipt();
+    }
+
+    public function isCancellable(): bool
+    {
+        if (in_array($this->status, ['cancelled', 'completed'], true)) {
+            return false;
+        }
+        if (isset($this->active_picked_up_count)) {
+            return (int) $this->active_picked_up_count === 0;
+        }
+
+        return !$this->requests()
+            ->whereIn('status', ['pending', ...FoodRequest::RESERVED])
+            ->whereHas('delivery', fn (Builder $d) => $d->where('status', 'picked_up'))
+            ->exists();
+    }
 }
