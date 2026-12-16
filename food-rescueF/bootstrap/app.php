@@ -25,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) use ($isAccountApi) {
         $middleware->statefulApi();
+        $middleware->validateCsrfTokens(except: ['api/*']);
         $middleware->redirectGuestsTo(fn (Request $request) => $isAccountApi($request) ? null : route('login'));
         $middleware->alias([
             'role' => RoleMiddleware::class,

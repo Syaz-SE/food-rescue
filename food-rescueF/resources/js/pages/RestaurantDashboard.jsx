@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Plus, Edit2, Trash2, Package, Check, X } from "lucide-react";
+import { Plus, Edit2, Trash2, Package, Check, X, Truck, Lock, Inbox, Clock, MapPin, Phone } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
-import { StatusBadge } from "../components/Status";
+import { ExpirationBadge, PickupTracker, StatusBadge, StatusTracker } from "../components/Status";
 import { DonorStatus, donorOrganizationUrl, donorRegistrationPath } from "../components/DonorRegistrationDetails";
 import { EmptyState } from "./Browse";
 import { useLang } from "../context/LangContext";
@@ -15,10 +15,23 @@ const EMPTY_FORM = {
   category_id: "", original_quantity: "", unit: "", prep_datetime: "", expiry_datetime: "", storage_temp: "",
 };
 
+const FOOD_STATUSES = [
+  "available",
+  "partially_reserved",
+  "reserved",
+  "partially_received",
+  "completed",
+  "cancelled",
+  "expired",
+];
+
+const REQUEST_STATUSES = ["pending", "accepted", "in_progress", "completed", "rejected", "cancelled"];
+
 export default function RestaurantDashboard({ tab = "overview" }) {
   const { t } = useLang();
   const { user } = useAuth();
   const [registration, setRegistration] = useState(null);
+  const [orgAddress, setOrgAddress] = useState("");
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const reload = () => setAttempt((current) => current + 1);
@@ -43,6 +56,10 @@ export default function RestaurantDashboard({ tab = "overview" }) {
     };
 
     load();
+    api.get(donorOrganizationUrl).then(({ data }) => {
+      if (data?.organization?.address) setOrgAddress(data.organization.address);
+    }).catch(() => {});
+
     const timer = window.setInterval(() => { if (!document.hidden) load(); }, 15000);
     window.addEventListener("focus", load);
     return () => {
@@ -73,12 +90,18 @@ export default function RestaurantDashboard({ tab = "overview" }) {
           </div>
         </section>
       )}
-      {canDonate && <RestaurantOperations tab={tab} onAccessDenied={() => { setRegistration(null); reload(); }} />}
+      {canDonate && (
+        <RestaurantOperations
+          tab={tab}
+          defaultLocation={orgAddress}
+          onAccessDenied={() => { setRegistration(null); reload(); }}
+        />
+      )}
     </DashboardLayout>
   );
 }
 
-function RestaurantOperations({ tab, onAccessDenied }) {
+function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
   const { t, lang } = useLang();
   const [foods, setFoods] = useState([]);
   const [reqs, setReqs] = useState([]);
@@ -91,16 +114,24 @@ function RestaurantOperations({ tab, onAccessDenied }) {
   const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
 
+  // Filters for listings & requests
+  const [foodFilters, setFoodFilters] = useState({ q: "", category_id: "", status: "", expiration: "" });
+  const [reqFilters, setReqFilters] = useState({ q: "", status: "", type: "", food_id: "", food_title: "" });
+
+  const cleanParams = (obj) => Object.fromEntries(Object.entries(obj).filter(([k, v]) => k !== "food_title" && v !== ""));
+
   const handleError = (error) => {
     if (error.response?.data?.code === "DONOR_INACTIVE") onAccessDenied();
-    else toast.error(formatApiError(error.response?.data?.errors ?? error.response?.data?.detail));
+    else toast.error(formatApiError(error.response?.data?.errors ?? error.response?.data?.detail ?? error.response?.data?.message));
   };
 
-  const load = async (signal) => {
+  const load = async (overrides = {}, signal) => {
+    const fParams = cleanParams(overrides.foodFilters ?? foodFilters);
+    const rParams = cleanParams(overrides.reqFilters ?? reqFilters);
     try {
       const [f, r, s] = await Promise.all([
-        api.get("/food/mine", { signal }),
-        api.get("/requests/restaurant", { signal }),
+        api.get("/food/mine", { params: fParams, signal }),
+        api.get("/requests/restaurant", { params: rParams, signal }),
         api.get("/stats/restaurant", { signal }),
       ]);
       setFoods(f.data);
@@ -113,19 +144,20 @@ function RestaurantOperations({ tab, onAccessDenied }) {
 
   useEffect(() => {
     const request = new AbortController();
-    load(request.signal);
+    load({}, request.signal);
     return () => request.abort();
+    // eslint-disable-next-line
   }, []);
 
   useEffect(() => {
-    if (!showForm || catalog) return;
+    if (catalog) return;
     const request = new AbortController();
     setCatalogError(false);
     api.get("/food/categories", { signal: request.signal })
       .then(({ data }) => { if (!request.signal.aborted) setCatalog(data); })
       .catch(() => { if (!request.signal.aborted) setCatalogError(true); });
     return () => request.abort();
-  }, [showForm, catalog, catalogAttempt]);
+  }, [catalog, catalogAttempt]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -168,6 +200,13 @@ function RestaurantOperations({ tab, onAccessDenied }) {
     }
   };
 
+  const openCreateForm = () => {
+    setEditingId(null);
+    setStructuredQuantity(true);
+    setForm({ ...EMPTY_FORM, location: defaultLocation || "" });
+    setShowForm(true);
+  };
+
   const edit = (f) => {
     setEditingId(f.id);
     setStructuredQuantity(f.original_quantity != null && Boolean(f.unit));
@@ -198,15 +237,30 @@ function RestaurantOperations({ tab, onAccessDenied }) {
     }
   };
 
+  const filterRequestsByFood = (food) => {
+    const next = { ...reqFilters, food_id: String(food.id), food_title: food.title };
+    setReqFilters(next);
+    load({ reqFilters: next });
+    const el = document.getElementById("donor-requests-section");
+    if (el) el.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const formatNum = (val) => {
+    if (val === null || val === undefined || val === "") return "0";
+    return Number(val).toString();
+  };
+
+  const unitLabel = (unit) => (unit ? t("donation_unit_" + unit) : "");
+
   return (
     <>
-      <div className="flex items-center justify-between gap-4 mb-8">
+      <div className="flex items-center justify-between gap-4 flex-wrap mb-8">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("dashboard")}</h1>
           <p className="text-gray-500 mt-1">{t("for_restaurants")}</p>
         </div>
         <button
-          onClick={() => { setEditingId(null); setStructuredQuantity(true); setForm(EMPTY_FORM); setShowForm(true); }}
+          onClick={openCreateForm}
           className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors"
           data-testid="add-food-btn"
         >
@@ -215,57 +269,185 @@ function RestaurantOperations({ tab, onAccessDenied }) {
       </div>
 
       {tab === "overview" && stats && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
           <StatCard label={t("stats_total")} value={stats.total} />
           <StatCard label={t("stats_available")} value={stats.available} accent />
           <StatCard label={t("stats_reserved")} value={stats.reserved} />
           <StatCard label={t("stats_completed")} value={stats.completed} />
-          <StatCard label={t("stats_pending")} value={stats.pending_requests} accent />
+          <StatCard label={t("donor_near_expiration")} value={stats.near_expiration ?? 0} />
+          <StatCard label={t("donor_active_deliveries")} value={stats.active_deliveries ?? 0} accent />
         </div>
       )}
 
       {(tab === "overview" || tab === "listings") && (
         <section className="mb-10">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
             <h2 className="text-xl font-semibold text-gray-900">{t("my_listings")}</h2>
           </div>
+
+          <form
+            onSubmit={(e) => { e.preventDefault(); load(); }}
+            className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm mb-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3"
+          >
+            <input
+              value={foodFilters.q}
+              onChange={(e) => setFoodFilters({ ...foodFilters, q: e.target.value })}
+              placeholder={t("search_placeholder")}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              data-testid="donor-foods-search"
+            />
+            <select
+              value={foodFilters.category_id}
+              onChange={(e) => {
+                const next = { ...foodFilters, category_id: e.target.value };
+                setFoodFilters(next);
+                load({ foodFilters: next });
+              }}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+              data-testid="donor-foods-category"
+            >
+              <option value="">{t("donor_all_categories")}</option>
+              {catalog?.categories.map((c) => (
+                <option key={c.category_id} value={c.category_id}>{lang === "ar" ? c.category_name_ar : c.category_name}</option>
+              ))}
+            </select>
+            <select
+              value={foodFilters.status}
+              onChange={(e) => {
+                const next = { ...foodFilters, status: e.target.value };
+                setFoodFilters(next);
+                load({ foodFilters: next });
+              }}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+              data-testid="donor-foods-status"
+            >
+              <option value="">{t("donor_filter_all_statuses")}</option>
+              {FOOD_STATUSES.map((s) => (
+                <option key={s} value={s}>{t("food_state_" + s)}</option>
+              ))}
+            </select>
+            <select
+              value={foodFilters.expiration}
+              onChange={(e) => {
+                const next = { ...foodFilters, expiration: e.target.value };
+                setFoodFilters(next);
+                load({ foodFilters: next });
+              }}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+              data-testid="donor-foods-expiration"
+            >
+              <option value="">{t("donor_all_expirations")}</option>
+              <option value="valid">{t("expiration_valid")}</option>
+              <option value="near_expiration">{t("expiration_near_expiration")}</option>
+              <option value="expired">{t("expiration_expired")}</option>
+            </select>
+          </form>
+
           {foods.length === 0 ? (
             <EmptyState text={t("no_data")} />
           ) : (
-            <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm">
+            <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto shadow-sm">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-gray-500 uppercase text-xs tracking-wider">
                   <tr>
                     <th className="p-4 text-start">{t("title")}</th>
-                    <th className="p-4 text-start">{t("quantity")}</th>
+                    <th className="p-4 text-start">{t("donor_remaining_short")} / {t("quantity")}</th>
+                    <th className="p-4 text-start">{t("expiration_condition")}</th>
                     <th className="p-4 text-start">{t("location")}</th>
-                    <th className="p-4 text-start">{t("price")}</th>
                     <th className="p-4 text-start">{t("status")}</th>
                     <th className="p-4 text-end">{t("actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {foods.map((f) => (
-                    <tr key={f.id} className="border-t border-gray-100 hover:bg-gray-50/50" data-testid={`listing-${f.id}`}>
-                      <td className="p-4 font-medium text-gray-900">{f.title}</td>
-                      <td className="p-4 text-gray-600">{f.quantity}</td>
-                      <td className="p-4 text-gray-600">{f.location}</td>
-                      <td className="p-4 text-rose-600 font-medium">
-                        {f.price > 0 ? `$${f.price.toFixed(2)}` : t("free")}
-                      </td>
-                      <td className="p-4"><StatusBadge donation status={f.status} /></td>
-                      <td className="p-4 text-end">
-                        <div className="inline-flex gap-2">
-                          <button onClick={() => edit(f)} className="p-2 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50" data-testid={`edit-${f.id}`}>
-                            <Edit2 size={16} />
-                          </button>
-                          <button onClick={() => del(f.id)} className="p-2 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50" data-testid={`delete-${f.id}`}>
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {foods.map((f) => {
+                    const orig = f.original_quantity != null ? Number(f.original_quantity) : null;
+                    const rem = f.remaining_quantity != null ? Number(f.remaining_quantity) : orig;
+                    const resv = f.reserved_quantity != null ? Number(f.reserved_quantity) : 0;
+                    const rec = f.received_quantity != null ? Number(f.received_quantity) : 0;
+                    const recPct = orig && orig > 0 ? Math.min(100, Math.round((rec / orig) * 100)) : 0;
+                    const resvPct = orig && orig > 0 ? Math.min(100 - recPct, Math.round((resv / orig) * 100)) : 0;
+                    const editable = f.can_edit !== undefined ? f.can_edit : !["cancelled", "completed", "partially_received"].includes(f.status);
+                    const cancellable = f.can_cancel !== undefined ? f.can_cancel : !["cancelled", "completed"].includes(f.status);
+
+                    return (
+                      <tr key={f.id} className="border-t border-gray-100 hover:bg-gray-50/50" data-testid={`listing-${f.id}`}>
+                        <td className="p-4">
+                          <div className="font-medium text-gray-900">{f.title}</div>
+                          <div className="flex items-center gap-2 flex-wrap mt-1">
+                            {f.category && (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-medium">
+                                {lang === "ar" ? f.category.category_name_ar : f.category.category_name}
+                              </span>
+                            )}
+                            {typeof f.requests_count === "number" && f.requests_count > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => filterRequestsByFood(f)}
+                                className="text-[11px] text-blue-700 hover:underline inline-flex items-center gap-1"
+                              >
+                                <Inbox size={12} /> {f.requests_count} {t("donor_requests_count")}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-4 min-w-[200px]">
+                          {orig != null ? (
+                            <div className="space-y-1.5">
+                              <div className="text-gray-900 font-semibold">
+                                {formatNum(rem)} / {formatNum(orig)} {unitLabel(f.unit)}
+                              </div>
+                              <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden flex">
+                                {recPct > 0 && <div className="bg-emerald-500 h-full" style={{ width: `${recPct}%` }} />}
+                                {resvPct > 0 && <div className="bg-amber-400 h-full" style={{ width: `${resvPct}%` }} />}
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] text-gray-500 flex-wrap">
+                                <span>{t("donor_reserved_short")}: <strong className="text-amber-700">{formatNum(resv)}</strong></span>
+                                <span>·</span>
+                                <span>{t("donor_received_short")}: <strong className="text-emerald-700">{formatNum(rec)}</strong></span>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-gray-600">{f.quantity}</span>
+                          )}
+                        </td>
+                        <td className="p-4">
+                          <div className="flex flex-col gap-1 items-start">
+                            <ExpirationBadge condition={f.expiration_condition} secondsUntilExpiry={f.seconds_until_expiry} />
+                            {f.expiry_datetime ? (
+                              <span className="text-[11px] text-gray-500 inline-flex items-center gap-1">
+                                <Clock size={11} />
+                                {new Date(f.expiry_datetime).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { dateStyle: "short", timeStyle: "short" })}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-gray-400">{t("expiration_unknown")}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-4 text-gray-600">
+                          <span className="inline-flex items-center gap-1"><MapPin size={13} className="text-gray-400 shrink-0" /> {f.location}</span>
+                        </td>
+                        <td className="p-4"><StatusBadge donation status={f.status} /></td>
+                        <td className="p-4 text-end">
+                          <div className="inline-flex items-center gap-1.5">
+                            {editable ? (
+                              <button onClick={() => edit(f)} className="p-2 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50" title={t("edit")} data-testid={`edit-${f.id}`}>
+                                <Edit2 size={16} />
+                              </button>
+                            ) : (
+                              <span className="p-2 text-gray-300" title={t("donor_locked_after_receipt")}>
+                                <Lock size={15} />
+                              </span>
+                            )}
+                            {cancellable && (
+                              <button onClick={() => del(f.id)} className="p-2 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50" title={t("cancel")} data-testid={`delete-${f.id}`}>
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -274,41 +456,177 @@ function RestaurantOperations({ tab, onAccessDenied }) {
       )}
 
       {(tab === "overview" || tab === "requests") && (
-        <section>
-          <h2 className="text-xl font-semibold text-gray-900 mb-4">{t("requests_inbox")}</h2>
+        <section id="donor-requests-section">
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+            <h2 className="text-xl font-semibold text-gray-900">{t("requests_inbox")}</h2>
+            {reqFilters.food_id && (
+              <div className="inline-flex items-center gap-2 text-xs bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-full">
+                <span>{t("donor_filtered_by_food")}: <strong>{reqFilters.food_title}</strong></span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...reqFilters, food_id: "", food_title: "" };
+                    setReqFilters(next);
+                    load({ reqFilters: next });
+                  }}
+                  className="underline font-semibold"
+                >
+                  {t("donor_clear_food_filter")}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => { e.preventDefault(); load(); }}
+            className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm mb-4 grid sm:grid-cols-3 gap-3"
+          >
+            <input
+              value={reqFilters.q}
+              onChange={(e) => setReqFilters({ ...reqFilters, q: e.target.value })}
+              placeholder={t("benefit_search")}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
+              data-testid="donor-reqs-search"
+            />
+            <select
+              value={reqFilters.status}
+              onChange={(e) => {
+                const next = { ...reqFilters, status: e.target.value };
+                setReqFilters(next);
+                load({ reqFilters: next });
+              }}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+              data-testid="donor-reqs-status"
+            >
+              <option value="">{t("donor_filter_all_statuses")}</option>
+              {REQUEST_STATUSES.map((s) => (
+                <option key={s} value={s}>{t("request_state_" + s)}</option>
+              ))}
+            </select>
+            <select
+              value={reqFilters.type}
+              onChange={(e) => {
+                const next = { ...reqFilters, type: e.target.value };
+                setReqFilters(next);
+                load({ reqFilters: next });
+              }}
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+              data-testid="donor-reqs-type"
+            >
+              <option value="">{t("donor_filter_all_request_types")}</option>
+              <option value="pickup">{t("pickup")}</option>
+              <option value="delivery">{t("delivery")}</option>
+            </select>
+          </form>
+
           {reqs.length === 0 ? (
             <EmptyState text={t("no_data")} />
           ) : (
-            <div className="space-y-3" data-testid="requests-inbox">
-              {reqs.map((r) => (
-                <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-center gap-5 flex-wrap" data-testid={`inbox-${r.id}`}>
-                  <div className="w-14 h-14 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                    <Package size={20} />
-                  </div>
-                  <div className="flex-1 min-w-[200px]">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-gray-900">{r.food_title}</span>
-                      <StatusBadge status={r.status} />
-                      <span className="text-xs text-gray-400">{t(r.type)}</span>
+            <div className="space-y-4" data-testid="requests-inbox">
+              {reqs.map((r) => {
+                const reqQty = r.requested_quantity != null ? Number(r.requested_quantity) : null;
+                const recQty = r.received_quantity != null ? Number(r.received_quantity) : 0;
+                const deliveryStage = r.delivery_status || (r.status === "completed" ? "delivered" : r.status);
+                const showDeliveryTrack = r.type === "delivery" && ["accepted", "in_progress", "completed"].includes(r.status);
+                const showPickupTrack = r.type === "pickup" && ["pending", "accepted", "completed"].includes(r.status);
+
+                return (
+                  <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4" data-testid={`inbox-${r.id}`}>
+                    <div className="flex items-start gap-4 flex-wrap">
+                      <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                        {r.type === "delivery" ? <Truck size={20} /> : <Package size={20} />}
+                      </div>
+                      <div className="flex-1 min-w-[220px]">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-gray-900">{r.food_title}</span>
+                          <StatusBadge status={r.status} />
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600">{t(r.type)}</span>
+                          {r.beneficiary_type && (
+                            <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                              {r.beneficiary_type === "organization" ? t("beneficiary_type_organization") : t("users_value_" + r.beneficiary_type)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm text-gray-600 mt-1.5 flex items-center gap-3 flex-wrap">
+                          <span><strong>{r.beneficiary_name}</strong></span>
+                          {r.beneficiary_phone && (
+                            <span className="inline-flex items-center gap-1 text-xs text-gray-500" dir="ltr">
+                              <Phone size={12} /> {r.beneficiary_phone}
+                            </span>
+                          )}
+                          {r.delivery_address && (
+                            <span className="inline-flex items-center gap-1 text-xs text-gray-500">
+                              <MapPin size={12} /> {r.delivery_address}
+                            </span>
+                          )}
+                        </div>
+
+                        {reqQty != null && (
+                          <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-gray-600">
+                            <span>
+                              {t("benefit_quantity")}: <strong className="text-gray-900">{formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {t("donor_receipt_progress")}: <strong className="text-emerald-700">{formatNum(recQty)} / {formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                            </span>
+                          </div>
+                        )}
+
+                        {r.notes && <p className="text-xs text-gray-500 mt-1.5">“{r.notes}”</p>}
+                        {r.rejection_reason && (
+                          <p className="text-xs text-rose-700 mt-1.5">{t("rejection_reason")}: {r.rejection_reason}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {r.status === "pending" && (
+                          <>
+                            <button onClick={() => decide(r.id, "accept")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`accept-${r.id}`}>
+                              <Check size={16} /> {t("accept")}
+                            </button>
+                            <button onClick={() => decide(r.id, "reject")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-gray-200 hover:border-rose-300 text-gray-700 hover:text-rose-600 text-sm font-medium" data-testid={`reject-${r.id}`}>
+                              <X size={16} /> {t("reject")}
+                            </button>
+                          </>
+                        )}
+                        {["accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
+                          <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-sm text-gray-500 mt-1">{r.beneficiary_name}{r.delivery_address && ` · ${r.delivery_address}`}</p>
-                    {r.notes && <p className="text-xs text-gray-400 mt-1">“{r.notes}”</p>}
+
+                    {showDeliveryTrack && (
+                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`delivery-track-${r.id}`}>
+                        <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                          <span className="font-semibold text-gray-700 inline-flex items-center gap-1.5">
+                            <Truck size={14} className="text-rose-500" /> {t("donor_delivery_tracking")}
+                          </span>
+                          <span className="text-gray-600">
+                            {r.volunteer_name ? (
+                              <>
+                                {t("volunteer")}: <strong className="text-gray-900">{r.volunteer_name}</strong>
+                              </>
+                            ) : (
+                              <span className="text-amber-700 font-medium">{t("donor_awaiting_volunteer")}</span>
+                            )}
+                          </span>
+                        </div>
+                        <StatusTracker status={deliveryStage} />
+                      </div>
+                    )}
+
+                    {showPickupTrack && (
+                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`pickup-track-${r.id}`}>
+                        <div className="text-xs font-semibold text-gray-700 inline-flex items-center gap-1.5">
+                          <Package size={14} className="text-emerald-600" /> {t("donor_pickup_tracking")}
+                        </div>
+                        <PickupTracker status={r.status} />
+                      </div>
+                    )}
                   </div>
-                  {r.status === "pending" && (
-                    <div className="flex gap-2">
-                      <button onClick={() => decide(r.id, "accept")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`accept-${r.id}`}>
-                        <Check size={16} /> {t("accept")}
-                      </button>
-                      <button onClick={() => decide(r.id, "reject")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-gray-200 hover:border-rose-300 text-gray-700 hover:text-rose-600 text-sm font-medium" data-testid={`reject-${r.id}`}>
-                        <X size={16} /> {t("reject")}
-                      </button>
-                    </div>
-                  )}
-                  {["accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
-                    <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -355,13 +673,21 @@ function RestaurantOperations({ tab, onAccessDenied }) {
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label={t("donation_prep_datetime")} type="datetime-local" step="1"
                 value={form.prep_datetime} onChange={(v) => setForm({ ...form, prep_datetime: v })} testid="food-prep" />
-              <Input label={t("donation_expiry_datetime")} type="datetime-local" step="1" min={form.prep_datetime || undefined}
+              <Input label={t("donation_expiry_datetime")} type="datetime-local" step="1" required={!editingId}
+                min={form.prep_datetime || localDateTime(new Date().toISOString())}
                 value={form.expiry_datetime} onChange={(v) => setForm({ ...form, expiry_datetime: v })} testid="food-expiry" />
               <Input label={t("donation_storage_temp")} type="number" step="0.01"
                 value={form.storage_temp} onChange={(v) => setForm({ ...form, storage_temp: v })} testid="food-storage-temp" />
               <Input label={t("price")} type="number" step="0.01" value={form.price} onChange={(v) => setForm({ ...form, price: v })} testid="food-price" />
             </div>
-            <Input label={t("location")} required value={form.location} onChange={(v) => setForm({ ...form, location: v })} testid="food-loc" />
+            <div className="space-y-1.5">
+              <Input label={t("location")} required value={form.location} onChange={(v) => setForm({ ...form, location: v })} testid="food-loc" />
+              {defaultLocation && form.location !== defaultLocation && (
+                <button type="button" onClick={() => setForm({ ...form, location: defaultLocation })} className="text-xs text-rose-700 underline">
+                  {t("donor_use_org_address")}: {defaultLocation}
+                </button>
+              )}
+            </div>
             <Input label={t("image_url")} value={form.image_url} onChange={(v) => setForm({ ...form, image_url: v })} testid="food-img" />
             <div className="flex gap-2 pt-2">
               <button type="submit" disabled={!catalog && structuredQuantity} className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium disabled:opacity-50" data-testid="food-save">

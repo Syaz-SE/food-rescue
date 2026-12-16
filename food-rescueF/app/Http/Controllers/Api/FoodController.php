@@ -41,14 +41,54 @@ class FoodController extends Controller
         return FoodResource::collection($query->latest()->get());
     }
 
-    /** Restaurant: my listings. */
+    /** Restaurant: my listings with optional search, category, status, expiration filters, and action flags. */
     public function mine(Request $request)
     {
-        $items = Food::with(['restaurant', 'category'])
-            ->where('user_id', $request->user()->id)
-            ->latest()
-            ->get();
-        return FoodResource::collection($items);
+        $at = now();
+        $query = Food::with(['restaurant', 'category'])
+            ->withCount([
+                'requests',
+                'requests as pending_requests_count' => fn ($q) => $q->where('status', 'pending'),
+                'requests as completed_requests_count' => fn ($q) => $q->where('status', 'completed'),
+                'requests as picked_up_deliveries_count' => fn ($q) => $q->whereHas('delivery', fn ($d) => $d->whereIn('status', ['picked_up', 'delivered'])),
+                'requests as active_picked_up_count' => fn ($q) => $q->whereIn('status', ['pending', ...FoodRequest::RESERVED])
+                    ->whereHas('delivery', fn ($d) => $d->where('status', 'picked_up')),
+            ])
+            ->where('user_id', $request->user()->id);
+
+        if (($q = trim((string) $request->query('q', ''))) !== '') {
+            $query->where(function ($w) use ($q) {
+                $w->where('title', 'like', "%$q%")
+                    ->orWhere('description', 'like', "%$q%")
+                    ->orWhere('location', 'like', "%$q%");
+            });
+        }
+        if ($categoryId = $request->query('category_id')) {
+            $query->where('category_id', (int) $categoryId);
+        }
+        if ($status = $request->query('status')) {
+            if (in_array($status, Food::STATUSES, true)) {
+                $query->currentStatus($status, $at);
+            }
+        }
+        if ($expiration = $request->query('expiration')) {
+            if (in_array($expiration, ['valid', 'near_expiration', 'expired', 'unknown'], true)) {
+                $query->expiration($expiration, $at);
+            }
+        }
+
+        $sort = $request->query('sort', 'newest');
+        if ($sort === 'expiry') {
+            $query->orderByRaw('CASE WHEN expiry_datetime IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('expiry_datetime', 'asc')
+                ->latest();
+        } elseif ($sort === 'oldest') {
+            $query->oldest();
+        } else {
+            $query->latest();
+        }
+
+        return FoodResource::collection($query->get());
     }
 
     public function categories()
@@ -84,6 +124,7 @@ class FoodController extends Controller
             return response()->json(['detail' => 'Not your listing'], 403);
         }
         abort_if($food->status === 'cancelled', 409, 'A cancelled donation cannot be edited.');
+        abort_if($food->hasStartedReceipt(), 409, 'A donation cannot be edited after receipt has started.');
         $food->fill($this->validateInput($request, $food));
         $changedAmount = $food->isDirty(['original_quantity', 'unit'])
             || ($food->original_quantity === null && $food->isDirty('quantity'));
@@ -132,15 +173,25 @@ class FoodController extends Controller
     public function restaurantStats(Request $request)
     {
         $uid = $request->user()->id;
+        $at = now();
         $base = Food::where('user_id', $uid);
+        $foodIds = (clone $base)->pluck('id');
+
         return response()->json([
             'total' => (clone $base)->count(),
-            'available' => (clone $base)->requestable(now())->count(),
-            'reserved' => (clone $base)->where('reserved_quantity', '>', 0)->unexpired(now())->count()
-                + (clone $base)->where('status', 'reserved')->whereNull('reserved_quantity')->unexpired(now())->count(),
+            'available' => (clone $base)->requestable($at)->count(),
+            'reserved' => (clone $base)->where('reserved_quantity', '>', 0)->unexpired($at)->count()
+                + (clone $base)->where('status', 'reserved')->whereNull('reserved_quantity')->unexpired($at)->count(),
+            'partially_received' => (clone $base)->where('status', 'partially_received')->unexpired($at)->count(),
             'completed' => (clone $base)->where('status', 'completed')->count(),
-            'pending_requests' => \App\Models\FoodRequest::whereIn('food_id', (clone $base)->pluck('id'))
-                ->where('status', 'pending')->count(),
+            'near_expiration' => (clone $base)->whereIn('status', Food::LIVE)->expiration('near_expiration', $at)->count(),
+            'expired' => (clone $base)->currentStatus('expired', $at)->count(),
+            'cancelled' => (clone $base)->where('status', 'cancelled')->count(),
+            'pending_requests' => FoodRequest::whereIn('food_id', $foodIds)->where('status', 'pending')->count(),
+            'active_deliveries' => FoodRequest::whereIn('food_id', $foodIds)
+                ->where('type', 'delivery')
+                ->whereIn('status', ['accepted', 'in_progress'])
+                ->count(),
         ]);
     }
 
@@ -189,6 +240,16 @@ class FoodController extends Controller
             if (isset($dates['prep_datetime'], $dates['expiry_datetime']) && $dates['expiry_datetime'] < $dates['prep_datetime']) {
                 throw ValidationException::withMessages([
                     'expiry_datetime' => 'The expiry date must be on or after the preparation date.',
+                ]);
+            }
+        }
+        if (!empty($data['expiry_datetime'])) {
+            $newExpiry = Carbon::parse($data['expiry_datetime'], 'UTC');
+            $previousExpiry = $food?->expiry_datetime?->copy()->utc();
+            $expiryChanged = $previousExpiry === null || !$newExpiry->equalTo($previousExpiry);
+            if ($expiryChanged && $newExpiry->lte(now()->utc())) {
+                throw ValidationException::withMessages([
+                    'expiry_datetime' => 'The expiry date must be in the future.',
                 ]);
             }
         }
