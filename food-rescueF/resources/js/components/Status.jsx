@@ -9,6 +9,9 @@ const map = {
   accepted: { en: "Accepted", ar: "مقبول", cls: "bg-blue-50 text-blue-700 border-blue-200" },
   rejected: { en: "Rejected", ar: "مرفوض", cls: "bg-gray-100 text-gray-500 border-gray-200" },
   on_the_way: { en: "On the way", ar: "في الطريق", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+  awaiting_acceptance: { en: "Awaiting volunteer", ar: "بانتظار قبول المتطوع", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  in_delivery: { en: "In delivery", ar: "قيد التوصيل", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  declined: { en: "Declined", ar: "مرفوض من المتطوع", cls: "bg-rose-50 text-rose-700 border-rose-200" },
   picked_up: { en: "Picked up", ar: "تم الاستلام", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
   delivered: { en: "Delivered", ar: "تم التسليم", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   in_progress: { en: "In progress", ar: "قيد التنفيذ", cls: "bg-blue-50 text-blue-700 border-blue-200" },
@@ -61,7 +64,8 @@ export function ExpirationBadge({ condition, secondsUntilExpiry }) {
 export function StatusTracker({ status }) {
   const steps = ["accepted", "on_the_way", "picked_up", "delivered"];
   const { t } = useLang();
-  const idx = steps.indexOf(status);
+  const normalized = status === "in_delivery" ? "picked_up" : status === "awaiting_acceptance" ? "accepted" : status;
+  const idx = steps.indexOf(normalized);
   return (
     <div className="flex items-center gap-2 w-full">
       {steps.map((s, i) => (

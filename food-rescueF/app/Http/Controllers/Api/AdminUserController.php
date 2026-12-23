@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\DonorOrganization;
 use App\Models\Beneficiary;
+use App\Models\DonorOrganization;
 use App\Models\User;
-use App\Services\DonorOrganizationService;
+use App\Models\Volunteer;
+use App\Notifications\AccountStatusNotification;
 use App\Services\BeneficiaryLimits;
+use App\Services\DonorOrganizationService;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -22,8 +25,8 @@ class AdminUserController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
-            'role' => ['nullable', Rule::in(['restaurant', 'beneficiary', 'volunteer', 'admin'])],
-            'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'role' => ['nullable', Rule::in(['restaurant', 'donor', 'beneficiary', 'individual_beneficiary', 'institutional_beneficiary', 'volunteer', 'admin'])],
+            'status' => ['nullable', Rule::in(['active', 'inactive', 'pending', 'rejected', 'suspended', 'incomplete'])],
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
 
@@ -40,23 +43,56 @@ class AdminUserController extends Controller
         ];
 
         if (!empty($filters['role'])) {
-            $users->where('role', $filters['role']);
+            match ($filters['role']) {
+                'donor' => $users->where('role', 'restaurant'),
+                'individual_beneficiary' => $users->where('role', 'beneficiary')
+                    ->where(fn (Builder $q) => $q->whereHas('beneficiary', fn (Builder $b) => $b->where('beneficiary_type', Beneficiary::INDIVIDUAL))
+                        ->orWhereDoesntHave('beneficiary')),
+                'institutional_beneficiary' => $users->where('role', 'beneficiary')
+                    ->whereHas('beneficiary', fn (Builder $b) => $b->whereIn('beneficiary_type', Beneficiary::INSTITUTIONS)),
+                default => $users->where('role', $filters['role']),
+            };
         }
         if (($search = $filters['search'] ?? '') !== '') {
             $term = '%'.strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
             $users->where(fn (Builder $query) => $query
                 ->whereRaw("LOWER(full_name) LIKE ? ESCAPE '!'", [$term])
-                ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("LOWER(COALESCE(email, '')) LIKE ? ESCAPE '!'", [$term])
                 ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$term]));
         }
         if (isset($filters['status'])) {
-            $filters['status'] === 'active'
-                ? $users->where($this->activeAccounts(...))
-                : $users->whereNot($this->activeAccounts(...));
+            match ($filters['status']) {
+                'active' => $users->where($this->activeAccounts(...)),
+                'inactive' => $users->whereNot($this->activeAccounts(...)),
+                'suspended' => $users->where(fn (Builder $q) => $q
+                    ->whereNotNull('users.deleted_at')
+                    ->orWhere('is_deleted', true)
+                    ->orWhere(fn (Builder $d) => $d->where('role', 'restaurant')
+                        ->whereHas('donorOrganization', fn (Builder $o) => $o->where('review_status', DonorOrganization::APPROVED)->where('is_active', false)))),
+                'pending' => $users->whereNull('users.deleted_at')->where('is_deleted', false)
+                    ->where(fn (Builder $q) => $q
+                        ->where(fn (Builder $d) => $d->where('role', 'restaurant')->whereHas('donorOrganization', fn (Builder $o) => $o->where('review_status', DonorOrganization::PENDING)))
+                        ->orWhere(fn (Builder $b) => $b->where('role', 'beneficiary')->whereHas('beneficiary', fn (Builder $o) => $o->where('review_status', Beneficiary::PENDING)))
+                        ->orWhere(fn (Builder $v) => $v->where('role', 'volunteer')->whereHas('volunteer', fn (Builder $o) => $o->where('review_status', Volunteer::PENDING)))),
+                'rejected' => $users->whereNull('users.deleted_at')->where('is_deleted', false)
+                    ->where(fn (Builder $q) => $q
+                        ->where(fn (Builder $d) => $d->where('role', 'restaurant')->whereHas('donorOrganization', fn (Builder $o) => $o->where('review_status', DonorOrganization::REJECTED)))
+                        ->orWhere(fn (Builder $b) => $b->where('role', 'beneficiary')->whereHas('beneficiary', fn (Builder $o) => $o->where('review_status', Beneficiary::REJECTED)))
+                        ->orWhere(fn (Builder $v) => $v->where('role', 'volunteer')->whereHas('volunteer', fn (Builder $o) => $o->where('review_status', Volunteer::REJECTED)))),
+                'incomplete' => $users->whereNull('users.deleted_at')->where('is_deleted', false)
+                    ->where(fn (Builder $q) => $q
+                        ->where(fn (Builder $d) => $d->where('role', 'restaurant')->whereDoesntHave('donorOrganization'))
+                        ->orWhere(fn (Builder $b) => $b->where('role', 'beneficiary')->whereHas('beneficiary', fn (Builder $o) => $o->where('review_status', Beneficiary::INCOMPLETE)
+                            ->orWhere(fn (Builder $leg) => $leg->whereNull('review_status')->whereIn('beneficiary_type', Beneficiary::INSTITUTIONS))))
+                        ->orWhere(fn (Builder $v) => $v->where('role', 'volunteer')->whereHas('volunteer', fn (Builder $o) => $o->where('review_status', Volunteer::INCOMPLETE)))),
+            };
         }
 
-        $page = $users->with(['donorOrganization:user_id,review_status,is_active,workflow_version',
-            'beneficiary:user_id,review_status,beneficiary_type'])
+        $page = $users->with([
+            'donorOrganization:user_id,review_status,is_active,workflow_version',
+            'beneficiary:user_id,review_status,beneficiary_type,workflow_version',
+            'volunteer:user_id,review_status,workflow_version,availability_status',
+        ])
             ->latest()->orderByDesc('id')->paginate(25)->through($this->summary(...));
 
         return $this->privateJson($page->toArray() + ['statistics' => $statistics]);
@@ -72,15 +108,22 @@ class AdminUserController extends Controller
         try {
             $user = DB::transaction(function () use ($request, $id, $organizations) {
                 $user = User::lockForUpdate()->findOrFail($id);
+                if (is_string($request->input('phone_number'))) {
+                    $normalized = PhoneNumber::normalize($request->input('phone_number'));
+                    if ($normalized !== null) {
+                        $request->merge(['phone_number' => $normalized]);
+                    }
+                }
                 $rules = [
                     'full_name' => ['sometimes', 'required', 'string', 'max:255'],
-                    'phone_number' => ['sometimes', 'nullable', 'string', 'max:50'],
+                    'phone_number' => ['sometimes', 'required', 'string', 'max:50', Rule::unique('users', 'phone')->ignore($user)],
                 ];
                 if (!$user->isAdmin()) {
                     if (is_string($request->input('email'))) {
-                        $request->merge(['email' => mb_strtolower($request->input('email'))]);
+                        $trimmedEmail = trim($request->input('email'));
+                        $request->merge(['email' => $trimmedEmail === '' ? null : mb_strtolower($trimmedEmail)]);
                     }
-                    $rules['email'] = ['sometimes', 'required', 'email', 'max:255',
+                    $rules['email'] = ['sometimes', 'nullable', 'email', 'max:255',
                         Rule::unique('users', 'email')->ignore($user),
                         Rule::notIn([strtolower(env('ADMIN_EMAIL', 'admin@gmail.com'))]),
                     ];
@@ -110,18 +153,25 @@ class AdminUserController extends Controller
 
     public function activation(Request $request, int $id)
     {
-        $data = $this->validated($request, ['active' => ['required', 'boolean']]);
+        $data = $this->validated($request, [
+            'active' => ['required', 'boolean'],
+            'reason' => ['sometimes', 'nullable', 'string', 'max:1000'],
+        ]);
         $active = (bool) $data['active'];
+        $reason = $data['reason'] ?? null;
 
-        $user = DB::transaction(function () use ($id, $active) {
+        $user = DB::transaction(function () use ($id, $active, $reason) {
             $user = User::lockForUpdate()->findOrFail($id);
             abort_if($user->isAdmin(), 403, 'Administrator account status is protected.');
             abort_if($user->role === 'restaurant', 409, 'Use the donor approval and activation workflow.');
             abort_if($user->role === 'beneficiary' && $user->beneficiary?->blocksAccess(),
                 409, 'Account status changes require a completed registration and any required approval.');
+            abort_if($user->role === 'volunteer' && $user->volunteer?->blocksAccess(),
+                409, 'Account status changes require volunteer registration approval.');
             if ($user->is_deleted === $active) {
                 $user->update(['is_deleted' => !$active]);
                 $user->tokens()->delete();
+                $user->notify(new AccountStatusNotification($active ? 'reactivated' : 'suspended', $reason));
             }
 
             return $user;
@@ -135,6 +185,8 @@ class AdminUserController extends Controller
         $query->whereNull('users.deleted_at')->where('is_deleted', false)
             ->where(fn (Builder $role) => $role->where('role', '!=', 'beneficiary')
                 ->orWhereDoesntHave('beneficiary', fn (Builder $beneficiary) => $beneficiary->blocksAccess()))
+            ->where(fn (Builder $role) => $role->where('role', '!=', 'volunteer')
+                ->orWhereDoesntHave('volunteer', fn (Builder $volunteer) => $volunteer->blocksAccess()))
             ->where(fn (Builder $role) => $role->where('role', '!=', 'restaurant')->orWhereHas(
                 'donorOrganization',
                 fn (Builder $donor) => $donor->where('review_status', DonorOrganization::APPROVED)->where('is_active', true)
@@ -145,9 +197,38 @@ class AdminUserController extends Controller
     {
         $donor = $user->role === 'restaurant';
         $organization = $donor ? $user->donorOrganization : null;
-        $beneficiaryBlocked = $user->role === 'beneficiary' && $user->beneficiary?->blocksAccess();
-        $blocked = $user->trashed() || $user->is_deleted || $beneficiaryBlocked;
+        $beneficiary = $user->role === 'beneficiary' ? $user->beneficiary : null;
+        $volunteer = $user->role === 'volunteer' ? $user->volunteer : null;
+        $beneficiaryBlocked = $beneficiary?->blocksAccess() ?? false;
+        $volunteerBlocked = $volunteer?->blocksAccess() ?? false;
+        $blocked = $user->trashed() || $user->is_deleted || $beneficiaryBlocked || $volunteerBlocked;
         $active = !$blocked && (!$donor || $organization?->canDonate());
+
+        $detailedStatus = match (true) {
+            $user->trashed() || $user->is_deleted => 'suspended',
+            $donor && $organization?->review_status === DonorOrganization::APPROVED && !$organization->is_active => 'suspended',
+            $donor => $organization?->review_status === DonorOrganization::APPROVED ? 'active' : ($organization?->review_status ?? DonorOrganization::INCOMPLETE),
+            $beneficiaryBlocked => $beneficiary?->review_status ?? Beneficiary::INCOMPLETE,
+            $volunteerBlocked => $volunteer?->review_status ?? Volunteer::INCOMPLETE,
+            default => 'active',
+        };
+
+        $registration = match (true) {
+            $donor => [
+                'review_status' => $organization?->review_status ?? DonorOrganization::INCOMPLETE,
+                'version' => $organization?->workflow_version ?? 0,
+            ],
+            $beneficiary !== null => [
+                'review_status' => $beneficiary->review_status ?? Beneficiary::LEGACY,
+                'beneficiary_type' => $beneficiary->beneficiary_type,
+                'version' => $beneficiary->workflow_version ?? 0,
+            ],
+            $volunteer !== null => [
+                'review_status' => $volunteer->review_status ?? Volunteer::LEGACY,
+                'version' => $volunteer->workflow_version ?? 0,
+            ],
+            default => null,
+        };
 
         return [
             'id' => $user->id,
@@ -155,16 +236,15 @@ class AdminUserController extends Controller
             'email' => $user->email,
             'phone_number' => $user->phone,
             'user_type' => $user->role,
+            'beneficiary_type' => $beneficiary?->beneficiary_type,
             'account_status' => $active ? 'active' : 'inactive',
+            'detailed_status' => $detailedStatus,
             'created_at' => $user->created_at?->toIso8601String(),
             'updated_at' => $user->updated_at?->toIso8601String(),
             'can_edit' => !$user->trashed(),
-            'can_change_status' => !$user->trashed() && !$user->isAdmin() && !$beneficiaryBlocked
+            'can_change_status' => !$user->trashed() && !$user->isAdmin() && !$beneficiaryBlocked && !$volunteerBlocked
                 && (!$donor || (!$blocked && $organization?->is_verified)),
-            'registration' => $donor ? [
-                'review_status' => $organization?->review_status ?? DonorOrganization::INCOMPLETE,
-                'version' => $organization?->workflow_version ?? 0,
-            ] : null,
+            'registration' => $registration,
         ];
     }
 
@@ -198,7 +278,7 @@ class AdminUserController extends Controller
                 'org_name' => ['nullable', 'string', 'max:255'],
                 'beneficiary_type' => ['nullable', Rule::in(Beneficiary::TYPES)],
                 'family_members_count' => ['nullable', 'integer', 'between:1,65535'],
-                'priority_level' => ['nullable', Rule::in(['low', 'normal', 'high'])],
+                'priority_level' => ['nullable', Rule::in(['low', 'normal', 'medium', 'high'])],
                 'daily_limit' => ['nullable', 'integer', 'between:0,2147483647'],
                 'license_number' => ['nullable', 'string', 'max:64'],
                 'contact_person' => ['nullable', 'string', 'max:255'],

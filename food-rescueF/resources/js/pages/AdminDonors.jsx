@@ -204,7 +204,7 @@ function DonorDetails({ endpointForDonor }) {
                   endpoint={endpointForDonor} version={donor.registration.version} showAccountFields={false} />
               ) : <p>{t("donor_incomplete_notice")}</p>}
             </section>
-            <AdminDonorActivity donorUrl={endpointForDonor} statistics={donor.donation_statistics} refresh={attempt} />
+            <AdminDonorActivity donorUrl={endpointForDonor} statistics={donor.donation_statistics} deliveredByUnit={donor.delivered_by_unit} refresh={attempt} />
           </>
         )}
       </div>

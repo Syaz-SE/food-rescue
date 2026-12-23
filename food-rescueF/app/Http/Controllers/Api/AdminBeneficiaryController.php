@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\RequestResource;
 use App\Models\Beneficiary;
+use App\Models\FoodRequest;
 use App\Models\User;
 use App\Services\BeneficiaryRegistrationService;
 use App\Services\BeneficiaryLimits;
@@ -66,11 +68,20 @@ class AdminBeneficiaryController extends Controller
         $profile = $user->beneficiary;
         $summary = $this->summary($user);
         $summary['registration']['reason'] = $profile?->status_reason;
+        $limits = app(BeneficiaryLimits::class);
+        $recentRequests = FoodRequest::with(['food.restaurant', 'delivery.volunteer'])
+            ->where('beneficiary_id', $user->id)
+            ->latest()
+            ->limit(25)
+            ->get();
 
         return $this->privateJson($summary + [
+            'account_email' => $user->email,
             'phone_number' => $profile?->phone_number ?? $user->phone,
-            'profile' => $profile?->only([...BeneficiaryRegistrationService::PROFILE_FIELDS, 'national_id', 'is_verified', 'reviewed_by']),
-            'daily_limits' => app(BeneficiaryLimits::class)->describe($profile),
+            'profile' => $profile?->only([...BeneficiaryRegistrationService::PROFILE_FIELDS, 'national_id', 'priority_level', 'is_verified', 'reviewed_by']),
+            'daily_limits' => $limits->describe($profile),
+            'daily_consumed_meals' => $limits->consumedToday($user->id),
+            'requests_history' => RequestResource::collection($recentRequests)->resolve(),
             'documents' => $profile ? $service->documents($profile) : [],
         ]);
     }
@@ -90,9 +101,34 @@ class AdminBeneficiaryController extends Controller
             'decision' => ['required', Rule::in(['approve', 'reject'])],
             'reason' => ['required_if:decision,reject', 'nullable', 'string', 'max:1000'],
             'version' => ['required', 'integer', 'min:1'],
+            'priority_level' => ['sometimes', 'nullable', Rule::in(['high', 'medium', 'normal', 'low'])],
         ]);
 
-        $service->review($id, (int) $data['version'], $data['decision'] === 'approve', $data['reason'] ?? null, $request->user());
+        $service->review(
+            $id,
+            (int) $data['version'],
+            $data['decision'] === 'approve',
+            $data['reason'] ?? null,
+            $request->user(),
+            $data['priority_level'] ?? null
+        );
+
+        return $this->show($id, $service);
+    }
+
+    public function updateNeedLevel(Request $request, int $id, BeneficiaryRegistrationService $service)
+    {
+        $data = $request->validate([
+            'priority_level' => ['required', Rule::in(['high', 'medium', 'normal', 'low'])],
+        ]);
+        $user = $this->beneficiaries()->findOrFail($id);
+        $profile = $user->beneficiary()->firstOrNew();
+        if (!$profile->exists) {
+            $profile->beneficiary_type = Beneficiary::INDIVIDUAL;
+        }
+        $profile->priority_level = $data['priority_level'];
+        $profile->save();
+        $user->touch();
 
         return $this->show($id, $service);
     }
@@ -115,6 +151,7 @@ class AdminBeneficiaryController extends Controller
             'name' => $profile?->org_name ?? $profile?->full_name ?? $user->full_name,
             'account_name' => $user->full_name,
             'beneficiary_type' => $profile?->beneficiary_type,
+            'priority_level' => $profile?->priority_level ?? 'normal',
             'phone_number' => $profile?->phone_number ?? $user->phone,
             'address' => $profile?->address,
             'created_at' => $user->created_at?->toIso8601String(),

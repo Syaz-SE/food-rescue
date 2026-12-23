@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\Delivery;
 use App\Models\Food;
 use App\Models\FoodRequest;
+use App\Models\User;
+use App\Notifications\DonationCancelledNotification;
 use Illuminate\Validation\ValidationException;
 
 class FoodAllocations
@@ -28,7 +31,95 @@ class FoodAllocations
             $this->adjust($food, $request->unreceived() === null ? null : -$request->unreceived(), 0);
         }
         $request->update(['status' => 'cancelled']);
-        $request->delivery()->update(['status' => 'cancelled']);
+        $request->deliveries()->whereIn('status', Delivery::ACTIVE_STATUSES)->update(['status' => 'cancelled']);
+    }
+
+    public function recordCollection(Food $food, FoodRequest $request): void
+    {
+        if ($food->original_quantity === null) {
+            return;
+        }
+        $qty = $request->requested_quantity !== null ? (float) $request->requested_quantity : (float) $food->original_quantity;
+        $nextCollected = min((float) $food->original_quantity, round((float) $food->collected_quantity + $qty, 3));
+        $food->forceFill(['collected_quantity' => $nextCollected])->save();
+    }
+
+    public function adminCancel(Food $food, string $scope, string $reason, User $admin): array
+    {
+        abort_if(in_array($food->status, ['cancelled', 'completed'], true), 409, 'This donation is already finalized.');
+
+        $notifiedUsers = collect();
+        if ($food->restaurant) {
+            $notifiedUsers->push($food->restaurant);
+        }
+
+        if ($scope === 'available_only') {
+            $reserved = (float) ($food->reserved_quantity ?? 0);
+            $received = (float) ($food->received_quantity ?? 0);
+            $remaining = (float) ($food->remaining_quantity ?? 0);
+
+            if ($reserved <= 0 && $received <= 0) {
+                $scope = 'all';
+            } else {
+                abort_if($remaining <= 0, 409, 'There is no remaining unreserved quantity to cancel.');
+                $pendingRequests = $food->requests()->where('status', 'pending')->with('beneficiary')->get();
+                foreach ($pendingRequests as $pending) {
+                    $pending->update(['status' => 'cancelled', 'rejection_reason' => $reason]);
+                    if ($pending->beneficiary) {
+                        $notifiedUsers->push($pending->beneficiary);
+                    }
+                }
+                $newOriginal = round($reserved + $received, 3);
+                $food->forceFill([
+                    'original_quantity' => $newOriginal,
+                    'remaining_quantity' => 0,
+                    'status' => $received > 0 ? 'partially_received' : 'reserved',
+                    'cancellation_reason' => $reason,
+                    'cancelled_by' => $admin->id,
+                    'cancelled_at' => now(),
+                ])->save();
+            }
+        }
+
+        if ($scope === 'all') {
+            abort_unless($food->isCancellable(), 409, 'Cannot cancel a donation that already has active picked-up deliveries.');
+
+            $activeRequests = $food->requests()
+                ->whereIn('status', ['pending', ...FoodRequest::RESERVED])
+                ->with(['beneficiary', 'deliveries.volunteer'])
+                ->get();
+
+            foreach ($activeRequests as $req) {
+                if ($req->beneficiary) {
+                    $notifiedUsers->push($req->beneficiary);
+                }
+                foreach ($req->deliveries as $del) {
+                    if ($del->volunteer && in_array($del->status, Delivery::ACTIVE_STATUSES, true)) {
+                        $notifiedUsers->push($del->volunteer);
+                    }
+                }
+                $req->update(['status' => 'cancelled', 'rejection_reason' => $reason]);
+                $req->deliveries()->whereIn('status', Delivery::ACTIVE_STATUSES)->update(['status' => 'cancelled']);
+            }
+
+            $food->forceFill([
+                'status' => 'cancelled',
+                'remaining_quantity' => $food->original_quantity === null ? null : 0,
+                'reserved_quantity' => $food->original_quantity === null ? null : 0,
+                'cancellation_reason' => $reason,
+                'cancelled_by' => $admin->id,
+                'cancelled_at' => now(),
+            ])->save();
+        }
+
+        $notification = new DonationCancelledNotification($food->fresh(), $scope, $reason);
+        $notifiedUsers->unique('id')->each(fn (User $u) => $u->notify($notification));
+
+        return [
+            'food' => $food->fresh(),
+            'scope' => $scope,
+            'notified_count' => $notifiedUsers->unique('id')->count(),
+        ];
     }
 
     public function receive(Food $food, FoodRequest $request, ?float $received, bool $finish): void
@@ -56,7 +147,20 @@ class FoodAllocations
         $delta = round($received - $previous, 3);
         $done = $finish || $received === $requested;
         $this->adjust($food, $done ? -$request->unreceived() : -$delta, $delta);
-        $request->update(['received_quantity' => $received, 'status' => $done ? 'completed' : $request->status]);
+        if ((float) $food->collected_quantity < (float) $food->received_quantity) {
+            $food->forceFill(['collected_quantity' => $food->received_quantity])->save();
+        }
+        $updates = [
+            'received_quantity' => $received,
+            'status' => $done ? 'completed' : $request->status,
+            'beneficiary_confirmed_at' => now(),
+        ];
+        if ($request->conflict_status === 'open' && $request->volunteer_confirmed_delivery_at !== null) {
+            $updates['conflict_status'] = 'resolved';
+            $updates['conflict_resolved_at'] = now();
+            $updates['conflict_resolution_reason'] = 'Beneficiary confirmed receipt.';
+        }
+        $request->update($updates);
     }
 
     private function adjust(Food $food, ?float $reservationChange, float $receivedChange): void

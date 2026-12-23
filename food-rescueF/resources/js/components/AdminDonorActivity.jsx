@@ -8,7 +8,7 @@ const input = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-
 const button = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:border-rose-300 disabled:opacity-50";
 const initialFilters = { status: "", category_id: "", submitted_from: "", submitted_to: "", sort: "newest" };
 
-export default function AdminDonorActivity({ donorUrl, statistics, refresh }) {
+export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUnit = {}, refresh }) {
   const { lang, t } = useLang();
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 3 });
   const [filters, setFilters] = useState(initialFilters);
@@ -68,7 +68,7 @@ export default function AdminDonorActivity({ donorUrl, statistics, refresh }) {
           <div className="overflow-x-auto">
             <table className="w-full text-sm" aria-label={t("donor_quantity_totals")}>
               <thead className="bg-gray-50 text-gray-700">
-                <tr>{["donation_unit", "donation_original_quantity", "donation_remaining_quantity"].map((label) => (
+                <tr>{["donation_unit", "donation_original_quantity", "donation_remaining_quantity", "donation_received_quantity"].map((label) => (
                   <th key={label} scope="col" className="p-3 text-start">{t(label)}</th>
                 ))}</tr>
               </thead>
@@ -78,6 +78,7 @@ export default function AdminDonorActivity({ donorUrl, statistics, refresh }) {
                     <th scope="row" className="p-3 text-start font-medium">{t("donation_unit_" + row.unit)}</th>
                     <td className="p-3 tabular-nums">{formatQuantity(row.original_quantity)}</td>
                     <td className="p-3 tabular-nums">{formatQuantity(row.remaining_quantity)}</td>
+                    <td className="p-3 tabular-nums">{formatQuantity(deliveredByUnit?.[row.unit] ?? 0)}</td>
                   </tr>
                 ))}
               </tbody>

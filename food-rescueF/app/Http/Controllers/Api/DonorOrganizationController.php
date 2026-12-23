@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DonorOrganization;
 use App\Models\User;
 use App\Services\DonorOrganizationService;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -45,15 +46,30 @@ class DonorOrganizationController extends Controller
 
     public function submitApplication(Request $request, DonorOrganizationService $organizations)
     {
-        $owner = $this->applicant($request, $request->has('account_email') ? 'account_email' : 'email');
+        $emailField = $request->has('identifier')
+            ? 'identifier'
+            : ($request->has('account_email') ? 'account_email' : 'email');
+        $owner = $this->applicant($request, $emailField);
         return $this->save($request, $owner, $organizations, true);
     }
 
     private function applicant(Request $request, string $emailField = 'email'): User
     {
         abort_if($request->query->count(), 422, 'Send registration credentials in the request body.');
-        $credentials = $request->validate([$emailField => ['required', 'email'], 'password' => ['required', 'string']]);
-        $donor = User::where('email', strtolower($credentials[$emailField]))->where('role', 'restaurant')->first();
+        $field = $request->has('identifier') ? 'identifier' : $emailField;
+        $credentials = $request->validate([$field => ['required', 'string'], 'password' => ['required', 'string']]);
+        $raw = trim($credentials[$field]);
+        $lower = strtolower($raw);
+        $phone = PhoneNumber::normalize($raw);
+
+        $donor = User::where('role', 'restaurant')
+            ->where(function ($q) use ($lower, $phone) {
+                $q->where('email', $lower);
+                if ($phone !== null) {
+                    $q->orWhere('phone', $phone);
+                }
+            })
+            ->first();
         abort_unless($donor && !$donor->is_deleted && Hash::check($credentials['password'], $donor->password), 401, 'Invalid registration credentials.');
 
         return $donor;
@@ -62,7 +78,7 @@ class DonorOrganizationController extends Controller
     private function save(Request $request, User $owner, DonorOrganizationService $organizations, bool $applicant)
     {
         $fields = $request->all();
-        if ($applicant && $request->has('account_email')) {
+        if ($applicant && ($request->has('account_email') || $request->has('identifier'))) {
             foreach (DonorOrganization::LEGACY_FIELDS as $legacy => $field) {
                 if (array_key_exists($field, $fields)) {
                     if (array_key_exists($legacy, $fields)) {
@@ -93,7 +109,7 @@ class DonorOrganizationController extends Controller
             'identity_back' => ['sometimes', 'bail', 'required', 'file', 'mimetypes:image/jpeg,image/png', 'extensions:jpg,jpeg,png', 'dimensions:min_width=1,min_height=1', 'max:3072'],
         ];
 
-        $allowed = $applicant ? array_merge(array_keys($rules), ['account_email', 'email', 'password']) : array_keys($rules);
+        $allowed = $applicant ? array_merge(array_keys($rules), ['identifier', 'account_email', 'email', 'password']) : array_keys($rules);
         if (array_diff(array_keys($fields), $allowed)) {
             throw ValidationException::withMessages(['organization' => 'The request contains unsupported fields.']);
         }

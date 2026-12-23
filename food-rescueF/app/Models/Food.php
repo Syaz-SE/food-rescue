@@ -33,6 +33,11 @@ class Food extends Model
         'prep_datetime',
         'expiry_datetime',
         'storage_temp',
+        'collected_quantity',
+        'meal_equivalent',
+        'cancellation_reason',
+        'cancelled_by',
+        'cancelled_at',
     ];
 
     protected $casts = [
@@ -40,9 +45,12 @@ class Food extends Model
         'original_quantity' => 'decimal:3',
         'remaining_quantity' => 'decimal:3',
         'reserved_quantity' => 'decimal:3',
+        'collected_quantity' => 'decimal:3',
         'received_quantity' => 'decimal:3',
+        'meal_equivalent' => 'decimal:3',
         'prep_datetime' => 'datetime',
         'expiry_datetime' => 'datetime',
+        'cancelled_at' => 'datetime',
         'storage_temp' => 'decimal:2',
     ];
 
@@ -54,12 +62,19 @@ class Food extends Model
                 $food->original_quantity = $quantity['original_quantity'] ?? null;
                 $food->unit = $quantity['unit'] ?? null;
             }
+            if (($food->isDirty(['original_quantity', 'unit']) || !$food->exists) && !$food->isDirty('meal_equivalent')) {
+                $food->meal_equivalent = DonationQuantity::mealEquivalent(
+                    $food->original_quantity !== null ? (float) $food->original_quantity : null,
+                    $food->unit
+                );
+            }
             if (!$food->exists || ($food->isDirty('status') && !$food->isDirty(['reserved_quantity', 'received_quantity', 'remaining_quantity'])
                 && in_array($food->status, ['available', 'reserved', 'completed'], true)
                 && !$food->requests()->exists())) {
                 $food->remaining_quantity = DonationQuantity::remaining($food->original_quantity, $food->status ?? 'available');
                 $food->reserved_quantity = $food->original_quantity === null ? null : ($food->status === 'reserved' ? $food->original_quantity : 0);
                 $food->received_quantity = $food->original_quantity === null ? null : ($food->status === 'completed' ? $food->original_quantity : 0);
+                $food->collected_quantity = $food->original_quantity === null ? 0 : ($food->status === 'completed' ? $food->original_quantity : 0);
             }
         });
     }
@@ -72,6 +87,11 @@ class Food extends Model
     public function requests()
     {
         return $this->hasMany(FoodRequest::class, 'food_id');
+    }
+
+    public function recommendations()
+    {
+        return $this->hasMany(MatchingRecommendation::class, 'food_id');
     }
 
     public function expirationCondition(Carbon $at): string
@@ -141,7 +161,7 @@ class Food extends Model
         }
 
         return $this->requests()->where('status', 'completed')->exists()
-            || $this->requests()->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['picked_up', 'delivered']))->exists();
+            || $this->requests()->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['picked_up', 'in_delivery', 'delivered']))->exists();
     }
 
     public function isEditable(): bool
@@ -160,7 +180,7 @@ class Food extends Model
 
         return !$this->requests()
             ->whereIn('status', ['pending', ...FoodRequest::RESERVED])
-            ->whereHas('delivery', fn (Builder $d) => $d->where('status', 'picked_up'))
+            ->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['picked_up', 'in_delivery']))
             ->exists();
     }
 }

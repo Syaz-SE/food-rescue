@@ -39,4 +39,24 @@ class DonationQuantity
     {
         return $original === null || $status === 'available' ? $original : '0';
     }
+
+    /**
+     * Compute equivalent 2-person meals for a given quantity and unit.
+     */
+    public static function mealEquivalent(?float $quantity, ?string $unit): ?float
+    {
+        if ($quantity === null || $quantity <= 0 || $unit === null) {
+            return null;
+        }
+
+        $factor = match ($unit) {
+            'meal', 'portion', 'box' => 1.0,
+            'kg', 'l' => 2.0,
+            'g', 'ml' => 0.002,
+            'loaf', 'item' => 0.5,
+            default => null,
+        };
+
+        return $factor === null ? null : round($quantity * $factor, 3);
+    }
 }

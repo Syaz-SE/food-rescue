@@ -24,7 +24,7 @@ class AdminController extends Controller
         $totalVolunteers = User::where('role', '=', 'volunteer')->where('is_deleted', '=', false)->count();
         $activeListings = Food::requestable(now())->count();
         $mealsSaved = (int) Food::where('unit', 'meal')->sum('received_quantity');
-        $activeDeliveries = Delivery::whereIn('status', ['on_the_way', 'picked_up'])->count();
+        $activeDeliveries = Delivery::whereIn('status', Delivery::ACTIVE_STATUSES)->count();
         $totalRequests = FoodRequest::count();
         $completedRequests = FoodRequest::where('status', '=', 'completed')->count();
         $successRate = $totalRequests > 0 ? round($completedRequests / $totalRequests * 100, 1) : 0.0;
@@ -57,6 +57,7 @@ class AdminController extends Controller
         }
         $u->is_deleted = true;
         $u->save();
+        $u->tokens()->delete();
         $u->delete(); // soft delete via SoftDeletes
         return response()->json(['ok' => true]);
     }
@@ -89,7 +90,7 @@ class AdminController extends Controller
 
         $today = Carbon::today();
         $totalCompleted = Food::where('status', '=', 'completed')->count();
-        $totalActive = Delivery::whereIn('status', ['on_the_way', 'picked_up'])->count();
+        $totalActive = Delivery::whereIn('status', Delivery::ACTIVE_STATUSES)->count();
 
         $series = [];
         for ($i = 6; $i >= 0; $i--) {

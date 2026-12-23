@@ -13,6 +13,8 @@ use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
 {
+    private static int $phoneCounter = 1000000;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -36,13 +38,13 @@ abstract class TestCase extends BaseTestCase
         $this->artisan('migrate')->assertSuccessful();
     }
 
-    protected function user(string $role = 'beneficiary', string $email = 'person@example.test'): User
+    protected function user(string $role = 'beneficiary', string $email = 'person@example.test', ?string $phone = null): User
     {
         return User::create([
             'full_name' => 'Original account',
             'email' => $email,
             'password' => Hash::make('original-secret'),
-            'phone' => '123456789',
+            'phone' => $phone ?? ('+9677' . str_pad((string) (++self::$phoneCounter), 8, '0', STR_PAD_LEFT)),
             'role' => $role,
             'terms_version' => config('terms.current_version'),
         ])->refresh();

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 import { StatusBadge } from "./Status";
 
-const empty = { search: "", category_id: "", status: "", expiration: "", beneficiary_type: "", from: "", to: "" };
+const empty = { search: "", category_id: "", status: "", expiration: "", beneficiary_type: "", type: "", from: "", to: "" };
 const field = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
 const button = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
 const link = "font-medium text-rose-700 underline";
@@ -21,6 +22,9 @@ export default function AdminFoodMonitoring({ donations }) {
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState(null);
   const [detailError, setDetailError] = useState("");
+  const [cancelScope, setCancelScope] = useState("all");
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelling, setCancelling] = useState(false);
   const endpoint = donations ? "/admin/foods" : "/admin/requests";
   const selected = params.get(donations ? "food" : "request");
   const invalid = filters.from && filters.to && filters.from > filters.to;
@@ -63,31 +67,79 @@ export default function AdminFoodMonitoring({ donations }) {
   const date = (value) => value ? new Date(value).toLocaleString(lang, { timeZone: "UTC", timeZoneName: "short" }) : "—";
   const statusText = (status) => t((donations ? "food_state_" : "request_state_") + status);
   const listColumns = donations ? [
-    "donation_id", "title", "donation_category", "restaurant", "donation_original_quantity", "donation_reserved_quantity",
-    "donation_received_quantity", "donation_remaining_quantity", "donation_unit", "donation_prep_datetime", "donation_expiry_datetime",
+    "donation_id", "title", "donation_category", "restaurant", "donation_original_quantity", "donation_remaining_quantity",
+    "donation_reserved_quantity", "donation_collected_quantity", "donation_received_quantity", "donation_meal_equivalent",
+    "donation_unit", "donation_prep_datetime", "donation_expiry_datetime",
     "expiration_condition", "status", "donor_donation_date", "donation_pickup_address",
   ] : [
-    "benefit_request_id", "beneficiary_name", "users_beneficiary_type", "title", "donation_category",
-    "requested_meals", "donor_donation_date", "status", "request_type", "rejection_reason",
+    "benefit_request_id", "beneficiary_name", "users_beneficiary_type", "users_priority_level", "title", "donation_category",
+    "requested_meals", "donor_donation_date", "status", "dual_confirmation", "request_type", "rejection_reason",
   ];
 
   const foodCells = (food) => [
     food.id, food.title, category(food.category), food.donor_name, food.original_quantity ?? food.quantity,
-    food.reserved_quantity, food.received_quantity, food.remaining_quantity, unit(food.unit), date(food.prep_datetime),
+    food.remaining_quantity, food.reserved_quantity, food.collected_quantity ?? 0, food.received_quantity,
+    food.meal_equivalent != null ? `${food.meal_equivalent} (${t("donation_unit_meal")})` : "—",
+    unit(food.unit), date(food.prep_datetime),
     date(food.expiry_datetime), <Expiration food={food} />, <StatusBadge donation status={food.status} />, date(food.created_at), food.location,
   ];
   const requestCells = (row) => [
     row.id, row.beneficiary_organization || row.beneficiary_name, t("beneficiary_type_" + row.beneficiary_type),
-    "#" + row.food_id + " · " + row.food_title, category(row.category), row.requested_meals, date(row.created_at),
-    <StatusBadge status={row.status} />, t(row.type), row.rejection_reason,
+    t("users_value_" + (row.beneficiary_need_level || "normal")),
+    "#" + row.food_id + " · " + row.food_title, category(row.category), row.requested_meals ?? row.requested_quantity, date(row.created_at),
+    <StatusBadge status={row.status} />, t("dual_status_" + (row.dual_confirmation_status || "pending")), t(row.type), row.rejection_reason,
+  ];
+  const requestStatuses = [
+    ...(result?.statuses ?? []),
+    "assigned_for_delivery", "collected_from_donor", "in_delivery", "delivered_to_beneficiary",
   ];
   const formOptions = [
     ["category_id", "donation_category", (result?.categories ?? []).map((row) => [row.category_id, category(row)])],
-    ["status", "status", (result?.statuses ?? []).map((value) => [value, statusText(value)])],
-    donations
-      ? ["expiration", "expiration_condition", (result?.expiration_conditions ?? []).map((value) => [value, t("expiration_" + value)])]
-      : ["beneficiary_type", "users_beneficiary_type", (result?.beneficiary_types ?? []).map((value) => [value, t("beneficiary_type_" + value)])],
+    ["status", "status", (donations ? (result?.statuses ?? []) : requestStatuses).map((value) => [value, statusText(value)])],
+    ...(donations
+      ? [["expiration", "expiration_condition", (result?.expiration_conditions ?? []).map((value) => [value, t("expiration_" + value)])]]
+      : [
+          ["beneficiary_type", "users_beneficiary_type", (result?.beneficiary_types ?? []).map((value) => [value, t("beneficiary_type_" + value)])],
+          ["type", "request_type", [["pickup", t("pickup")], ["delivery", t("delivery")]]],
+        ]),
   ];
+
+  const handleAdminRequestDecision = async (reqId, action) => {
+    let payload = {};
+    if (action === "reject") {
+      const reason = window.prompt(t("rejection_reason"));
+      if (!reason || !reason.trim()) return;
+      payload = { reason: reason.trim() };
+    }
+    try {
+      const { data } = await api.patch(`/admin/requests/${reqId}/${action}`, payload);
+      setDetail((prev) => ({ ...prev, ...(data.request ?? data) }));
+      setTick((v) => v + 1);
+      toast.success(data.next_candidate ? t("next_candidate_loaded") : t("benefit_updated"));
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_action_failed"));
+    }
+  };
+
+  const handleAdminCancel = async (e) => {
+    e.preventDefault();
+    if (!detail || !cancelReason.trim()) return;
+    setCancelling(true);
+    try {
+      const { data } = await api.post(`/admin/foods/${detail.id}/cancel`, {
+        scope: cancelScope,
+        reason: cancelReason.trim(),
+      });
+      setDetail((prev) => ({ ...prev, ...data.food }));
+      setCancelReason("");
+      setTick((v) => v + 1);
+      toast.success(t("donation_cancelled_success"));
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_action_failed"));
+    } finally {
+      setCancelling(false);
+    }
+  };
   const detailOpen = detail && String(detail.id) === selected;
   return (
     <div className="space-y-5">
@@ -101,7 +153,11 @@ export default function AdminFoodMonitoring({ donations }) {
             <>
               <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 {listColumns.map((key, index) => <Entry key={key} label={t(key)} value={(donations ? foodCells(detail) : requestCells(detail))[index]} />)}
-                {donations ? <Entry label={t("description")} value={detail.description} /> : <>
+                {donations ? <>
+                  <Entry label={t("description")} value={detail.description} />
+                  {detail.cancellation_reason && <Entry label={t("cancellation_reason")} value={detail.cancellation_reason} />}
+                </> : <>
+                  <Entry label={t("users_phone_number")} value={detail.beneficiary_phone} />
                   <Entry label={t("quantity")} value={detail.requested_quantity && detail.requested_quantity + " " + unit(detail.unit)} />
                   <Entry label={t("donation_received_quantity")} value={detail.received_quantity} />
                   <Entry label={t("delivery_address")} value={detail.delivery_address} />
@@ -111,8 +167,37 @@ export default function AdminFoodMonitoring({ donations }) {
                   <Entry label={t("restaurant")} value={detail.donation.donor_name} />
                   <Entry label={t("donation_pickup_address")} value={detail.donation.location} />
                   <Link className={link} to={"/admin/foods?food=" + detail.food_id}>{t("admin_foods")} · #{detail.food_id}</Link>
+                  <Link className={link} to="/admin/matching">{t("admin_matching")}</Link>
                 </>}
               </dl>
+              {!donations && detail.status === "pending" && (
+                <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
+                  <button type="button" onClick={() => handleAdminRequestDecision(detail.id, "accept")}
+                    className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600">
+                    {t("accept")}
+                  </button>
+                  <button type="button" onClick={() => handleAdminRequestDecision(detail.id, "reject")}
+                    className={button}>
+                    {t("reject_and_next")}
+                  </button>
+                </div>
+              )}
+              {donations && !["cancelled", "completed"].includes(detail.status) && (
+                <form onSubmit={handleAdminCancel} className="space-y-3 border-t border-gray-100 pt-3">
+                  <h3 className="font-medium text-sm text-gray-900">{t("admin_cancel_donation")}</h3>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <select className={field} value={cancelScope} onChange={(e) => setCancelScope(e.target.value)}>
+                      <option value="all">{t("cancel_scope_all")}</option>
+                      <option value="available_only">{t("cancel_scope_available_only")}</option>
+                    </select>
+                    <input required maxLength={1000} placeholder={t("cancellation_reason")} className={field + " sm:col-span-2"}
+                      value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+                  </div>
+                  <button type="submit" disabled={cancelling} className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50">
+                    {t("admin_cancel_donation")}
+                  </button>
+                </form>
+              )}
               {donations && detail.expiration_changes.length > 0 && <div className="space-y-2 border-t border-gray-100 pt-3 text-sm">
                 <h3 className="font-medium">{t("expiration_history")}</h3>
                 {detail.expiration_changes.map((change) => <p key={change.id}>{date(change.previous_expiry)} → {date(change.new_expiry)} · {date(change.created_at)}</p>)}

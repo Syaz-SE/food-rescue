@@ -8,13 +8,7 @@ use App\Http\Middleware\EnsureDonorIsActive;
 use App\Http\Middleware\EnsureTermsAccepted;
 use App\Http\Middleware\RoleMiddleware;
 
-$isAccountApi = fn (Request $request): bool => $request->is(
-    'api/auth/me', 'api/auth/password', 'api/donor/organization', 'api/donor/organization/*',
-    'api/admin/donors', 'api/admin/donors/*', 'api/donor/registration', 'api/donor/registration/*',
-    'api/admin/users', 'api/admin/users/*',
-    'api/admin/beneficiaries', 'api/admin/beneficiaries/*',
-    'api/beneficiary/registration', 'api/beneficiary/registration/*',
-);
+$isAccountApi = fn (Request $request): bool => $request->is('api/*');
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(

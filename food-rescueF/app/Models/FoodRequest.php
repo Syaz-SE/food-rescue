@@ -30,9 +30,31 @@ class FoodRequest extends Model
         'unit',
         'beneficiary_type',
         'rejection_reason',
+        'donor_confirmed_at',
+        'donor_confirmed_by',
+        'volunteer_confirmed_pickup_at',
+        'volunteer_confirmed_delivery_at',
+        'beneficiary_confirmed_at',
+        'conflict_status',
+        'conflict_resolution_reason',
+        'conflict_resolved_by',
+        'conflict_resolved_at',
+        'approved_by',
+        'approved_at',
+        'auto_approved',
     ];
 
-    protected $casts = ['requested_quantity' => 'decimal:3', 'received_quantity' => 'decimal:3'];
+    protected $casts = [
+        'requested_quantity' => 'decimal:3',
+        'received_quantity' => 'decimal:3',
+        'donor_confirmed_at' => 'datetime',
+        'volunteer_confirmed_pickup_at' => 'datetime',
+        'volunteer_confirmed_delivery_at' => 'datetime',
+        'beneficiary_confirmed_at' => 'datetime',
+        'conflict_resolved_at' => 'datetime',
+        'approved_at' => 'datetime',
+        'auto_approved' => 'boolean',
+    ];
 
     public function unreceived(): ?float
     {
@@ -51,6 +73,56 @@ class FoodRequest extends Model
 
     public function delivery()
     {
-        return $this->hasOne(Delivery::class, 'request_id');
+        return $this->hasOne(Delivery::class, 'request_id')->latestOfMany();
+    }
+
+    public function deliveries()
+    {
+        return $this->hasMany(Delivery::class, 'request_id');
+    }
+
+    public function conflictLogs()
+    {
+        return $this->hasMany(DualConfirmationConflictLog::class, 'request_id');
+    }
+
+    public function detectConflictType(): ?string
+    {
+        if ($this->conflict_status === 'resolved') {
+            return null;
+        }
+        if ($this->type === 'delivery') {
+            if ($this->volunteer_confirmed_delivery_at !== null && $this->beneficiary_confirmed_at === null && $this->status !== 'completed') {
+                return 'volunteer_without_beneficiary';
+            }
+            if ($this->donor_confirmed_at !== null && $this->volunteer_confirmed_pickup_at === null) {
+                return 'donor_without_volunteer';
+            }
+            if ($this->volunteer_confirmed_pickup_at !== null && $this->donor_confirmed_at === null && $this->conflict_status === 'open') {
+                return 'volunteer_without_donor';
+            }
+        } elseif ($this->donor_confirmed_at !== null && $this->beneficiary_confirmed_at === null && $this->status !== 'completed') {
+            return 'donor_without_beneficiary';
+        }
+
+        return $this->conflict_status === 'open' ? 'manual_conflict' : null;
+    }
+
+    public function dualConfirmationStatus(): string
+    {
+        if ($this->conflict_status === 'resolved') {
+            return 'resolved';
+        }
+        if ($this->conflict_status === 'open' || $this->detectConflictType() !== null) {
+            return 'conflict';
+        }
+        if ($this->status === 'completed' || ($this->beneficiary_confirmed_at !== null && ($this->type === 'pickup' || $this->volunteer_confirmed_delivery_at !== null))) {
+            return 'confirmed';
+        }
+        if ($this->donor_confirmed_at || $this->volunteer_confirmed_pickup_at || $this->volunteer_confirmed_delivery_at || $this->beneficiary_confirmed_at) {
+            return 'partial';
+        }
+
+        return 'pending';
     }
 }

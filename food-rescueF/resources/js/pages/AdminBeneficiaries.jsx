@@ -118,14 +118,35 @@ function BeneficiaryDetails({ id }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [decision, setDecision] = useState(null);
+  const [needLevel, setNeedLevel] = useState("normal");
+  const [savingNeed, setSavingNeed] = useState(false);
   useEffect(() => {
     const request = new AbortController();
     setFailed(false);
     api.get(url, { signal: request.signal })
-      .then(({ data }) => { if (!request.signal.aborted) setRecord(data); })
+      .then(({ data }) => {
+        if (!request.signal.aborted) {
+          setRecord(data);
+          setNeedLevel(data.profile?.priority_level ?? data.priority_level ?? "normal");
+        }
+      })
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
   }, [url, attempt]);
+
+  const updateNeedLevel = async (e) => {
+    e.preventDefault();
+    setSavingNeed(true);
+    try {
+      const { data } = await api.patch(url + "/need-level", { priority_level: needLevel });
+      setRecord(data);
+      toast.success(t("users_saved"));
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("users_save_error"));
+    } finally {
+      setSavingNeed(false);
+    }
+  };
 
   const profile = record?.profile;
   const association = ["association", "organization"].includes(record?.beneficiary_type);
@@ -153,8 +174,13 @@ function BeneficiaryDetails({ id }) {
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 {[...details,
                   ["beneficiary_national_id", profile?.national_id],
+                  ["email", record.account_email],
                   ["users_phone_number", record.phone_number],
                   ["users_address", record.address],
+                  ["donor_latitude", profile?.latitude],
+                  ["donor_longitude", profile?.longitude],
+                  ["users_priority_level", t("users_value_" + (profile?.priority_level ?? record.priority_level ?? "normal"))],
+                  ["daily_consumed_today", String(record.daily_consumed_meals ?? 0)],
                   ["beneficiary_registered_at", dateOf(record.registration.submitted_at ?? record.created_at, lang)],
                   ["beneficiary_reviewed_at", dateOf(record.registration.reviewed_at, lang)],
                   ["users_is_verified", profile?.is_verified == null ? null : t(profile.is_verified ? "users_yes" : "users_no")],
@@ -168,6 +194,21 @@ function BeneficiaryDetails({ id }) {
                   <button type="button" className={button} onClick={() => setDecision("reject")}>{t("donor_action_reject")}</button>
                 </div>
               )}
+            </section>
+            <section className={card + " space-y-3"}>
+              <h2 className="font-semibold text-gray-900">{t("users_priority_level")}</h2>
+              <form onSubmit={updateNeedLevel} className="flex flex-wrap items-end gap-3">
+                <label className="space-y-1 text-sm font-medium min-w-48">
+                  <span>{t("users_priority_level")}</span>
+                  <select value={needLevel} onChange={(e) => setNeedLevel(e.target.value)} className={control}>
+                    <option value="high">{t("users_value_high")}</option>
+                    <option value="medium">{t("users_value_medium")}</option>
+                    <option value="normal">{t("users_value_normal")}</option>
+                    <option value="low">{t("users_value_low")}</option>
+                  </select>
+                </label>
+                <button type="submit" disabled={savingNeed} className={primary}>{t("save")}</button>
+              </form>
             </section>
             <BeneficiaryDailyLimits beneficiary={record} onChange={(data) => setRecord((current) => ({ ...current, daily_limits: data }))} />
             <section className={card + " space-y-4"}>
@@ -184,6 +225,38 @@ function BeneficiaryDetails({ id }) {
                 </div>
               ) : <p className="text-sm text-gray-600">{t("donor_not_provided")}</p>}
             </section>
+            <section className={card + " space-y-4"}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold text-gray-900">{t("beneficiary_request_history")}</h2>
+                <span className="text-sm text-gray-600">{t("daily_consumed_today")}: <strong>{record.daily_consumed_meals ?? 0}</strong></span>
+              </div>
+              {record.requests_history?.length > 0 ? (
+                <div className="overflow-x-auto rounded-xl border border-gray-100">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 text-gray-600">
+                      <tr>
+                        <th className="p-3 text-start">{t("benefit_request_id")}</th>
+                        <th className="p-3 text-start">{t("title")}</th>
+                        <th className="p-3 text-start">{t("quantity")}</th>
+                        <th className="p-3 text-start">{t("status")}</th>
+                        <th className="p-3 text-start">{t("requested_on")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {record.requests_history.map((r) => (
+                        <tr key={r.id} className="border-t border-gray-100">
+                          <td className="p-3 tabular-nums">{r.id}</td>
+                          <td className="p-3">{r.food_title ?? r.food?.title ?? "—"}</td>
+                          <td className="p-3">{r.requested_quantity ?? "—"} {r.unit ? t("donation_unit_" + r.unit) : ""}</td>
+                          <td className="p-3">{t("request_state_" + r.status)}</td>
+                          <td className="p-3">{dateOf(r.created_at, lang)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <p className="text-sm text-gray-600">{t("no_data")}</p>}
+            </section>
           </>
         )}
       </div>
@@ -197,6 +270,7 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
   const { t } = useLang();
   const dialog = useRef(null);
   const [reason, setReason] = useState("");
+  const [priorityLevel, setPriorityLevel] = useState(record.profile?.priority_level ?? "normal");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -212,7 +286,9 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
     setSaving(true);
     setError("");
     try {
-      const { data } = await api.patch(url + "/review", { decision, reason: reason.trim() || null, version: record.registration.version });
+      const payload = { decision, reason: reason.trim() || null, version: record.registration.version };
+      if (decision === "approve") payload.priority_level = priorityLevel;
+      const { data } = await api.patch(url + "/review", payload);
       toast.success(t("donor_action_success"));
       onChanged(data);
     } catch (failure) {
@@ -230,6 +306,17 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
       <form onSubmit={submit} className="space-y-4">
         <h2 id="beneficiary-review-title" className="text-lg font-semibold">{t("donor_confirm_" + decision)}</h2>
         <p dir="auto">{record.name}</p>
+        {decision === "approve" && (
+          <label className="block space-y-1 text-sm font-medium">
+            <span>{t("users_priority_level")}</span>
+            <select value={priorityLevel} onChange={(e) => setPriorityLevel(e.target.value)} className={control}>
+              <option value="high">{t("users_value_high")}</option>
+              <option value="medium">{t("users_value_medium")}</option>
+              <option value="normal">{t("users_value_normal")}</option>
+              <option value="low">{t("users_value_low")}</option>
+            </select>
+          </label>
+        )}
         {decision === "reject" && (
           <label className="block space-y-1 text-sm font-medium">
             <span>{t("donor_reason")}</span>

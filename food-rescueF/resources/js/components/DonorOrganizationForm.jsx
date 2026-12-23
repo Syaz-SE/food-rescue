@@ -96,7 +96,7 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
 
     const body = new FormData();
     if (isApplication) {
-      body.append("account_email", application.credentials.email);
+      body.append("identifier", application.credentials.identifier || application.credentials.email);
       body.append("password", application.credentials.password);
     }
     Object.entries(details).forEach(([name, value]) => body.append(isApplication ? applicationFields[name] ?? name : name, value));
@@ -246,7 +246,7 @@ function DetailField({ field, nameOnForm, value, onChange, invalid }) {
   );
 }
 
-export function DocumentField({ name, identity, file, onChange, uploaded, allowDownload, invalid }) {
+export function DocumentField({ name, identity, optional = false, file, onChange, uploaded, allowDownload, invalid }) {
   const { t } = useLang();
   const [preview, setPreview] = useState(null);
   const label = t(`donor_${name}`);
@@ -264,8 +264,8 @@ export function DocumentField({ name, identity, file, onChange, uploaded, allowD
   return (
     <div className="min-w-0 space-y-2 rounded-xl border border-gray-200 p-3 text-sm">
       <label className="block space-y-1.5">
-        <span className="block font-medium text-gray-700">{label}{!uploaded && <span aria-hidden="true" className="text-rose-600"> *</span>}</span>
-        <input name={name} type="file" accept={identity ? identityTypes : `.pdf,${identityTypes}`} required={!uploaded}
+        <span className="block font-medium text-gray-700">{label}{!uploaded && !optional && <span aria-hidden="true" className="text-rose-600"> *</span>}</span>
+        <input name={name} type="file" accept={identity ? identityTypes : `.pdf,${identityTypes}`} required={!uploaded && !optional}
           onChange={(event) => {
             const selected = event.target.files?.[0];
             const types = identity ? ["image/jpeg", "image/png"] : ["application/pdf", "image/jpeg", "image/png"];

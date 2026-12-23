@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import DonorOrganizationForm from "../components/DonorOrganizationForm";
 import { DonorStatus } from "../components/DonorRegistrationDetails";
 import BeneficiaryRegistrationForm from "../components/BeneficiaryRegistrationForm";
+import VolunteerRegistrationForm from "../components/VolunteerRegistrationForm";
 
 export function DonorApplication() {
   return <RegistrationApplication kind="donor" Form={DonorOrganizationForm} />;
@@ -16,18 +17,22 @@ export function BeneficiaryApplication() {
   return <RegistrationApplication kind="beneficiary" Form={BeneficiaryRegistrationForm} />;
 }
 
+export function VolunteerApplication() {
+  return <RegistrationApplication kind="volunteer" Form={VolunteerRegistrationForm} />;
+}
+
 function RegistrationApplication({ kind, Form }) {
   const { pendingApplication } = useAuth();
   const { t } = useLang();
-  const role = kind === "donor" ? "restaurant" : "beneficiary";
+  const role = kind === "donor" ? "restaurant" : kind;
   const [application, setApplication] = useState(() =>
     pendingApplication.current?.role === role ? pendingApplication.current : null);
-  const [credentials, setCredentials] = useState({ email: "", password: "" });
+  const [credentials, setCredentials] = useState({ identifier: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const status = application?.data.registration;
-  const notice = kind === "beneficiary" && status?.is_active
-    ? (status.review_status === "approved" ? "beneficiary_approved_notice" : "beneficiary_active_notice")
+  const notice = status?.is_active
+    ? (status.review_status === "approved" ? kind + "_approved_notice" : kind + "_active_notice")
     : kind + "_pending_notice";
   useEffect(() => {
     if (pendingApplication.current?.role === role) pendingApplication.current = null;
@@ -40,7 +45,7 @@ function RegistrationApplication({ kind, Form }) {
     try {
       const { data } = await api.post("/" + kind + "/registration/access", credentials);
       setApplication({ credentials: data.registration.can_submit ? credentials : null, data });
-      setCredentials({ email: "", password: "" });
+      setCredentials({ identifier: "", password: "" });
     } catch (failure) {
       const status = failure.response?.status;
       setError(status === 401 ? "donor_resume_invalid" : status === 403 ? kind + "_resume_unavailable" : "donor_resume_failed");
@@ -67,14 +72,18 @@ function RegistrationApplication({ kind, Form }) {
             ) : (
               <form onSubmit={resume} className="max-w-md space-y-4" aria-busy={busy} data-testid="donor-resume-form">
                 <p className="text-sm text-gray-700">{t("donor_resume_notice")}</p>
-                {["email", "password"].map((field) => (
-                  <label className="block space-y-1 text-sm font-medium" key={field}>
-                    <span>{t(field)}</span>
-                    <input type={field} name={field} required autoComplete={field === "email" ? "username" : "current-password"}
-                      value={credentials[field]} onChange={(event) => setCredentials({ ...credentials, [field]: event.target.value })}
-                      className="block w-full rounded-xl border border-gray-200 px-3 py-2.5" />
-                  </label>
-                ))}
+                <label className="block space-y-1 text-sm font-medium">
+                  <span>{t("login_identifier")}</span>
+                  <input type="text" name="identifier" dir="ltr" required autoComplete="username"
+                    value={credentials.identifier} onChange={(event) => setCredentials({ ...credentials, identifier: event.target.value })}
+                    className="block w-full rounded-xl border border-gray-200 px-3 py-2.5" />
+                </label>
+                <label className="block space-y-1 text-sm font-medium">
+                  <span>{t("password")}</span>
+                  <input type="password" name="password" required autoComplete="current-password"
+                    value={credentials.password} onChange={(event) => setCredentials({ ...credentials, password: event.target.value })}
+                    className="block w-full rounded-xl border border-gray-200 px-3 py-2.5" />
+                </label>
                 {error && <p role="alert" className="text-sm text-rose-700">{t(error)}</p>}
                 <button type="submit" disabled={busy} className="rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60">
                   {t(busy ? "donor_loading" : kind + "_resume_application")}

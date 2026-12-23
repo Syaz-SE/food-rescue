@@ -16,12 +16,13 @@ class EnsureDonorIsActive
         if ($request->user()->role !== 'restaurant') {
             $user = $request->user();
             $beneficiaryBlocked = $user->role === 'beneficiary' && $user->beneficiary()->first()?->blocksAccess();
-            if ($user->is_deleted || $user->trashed() || $beneficiaryBlocked) {
+            $volunteerBlocked = $user->role === 'volunteer' && $user->volunteer()->first()?->blocksAccess();
+            if ($user->is_deleted || $user->trashed() || $beneficiaryBlocked || $volunteerBlocked) {
                 $this->endWebSession($request);
 
                 return response()->json([
                     'detail' => 'Account inactive or registration incomplete.',
-                    'code' => $beneficiaryBlocked ? 'BENEFICIARY_INACTIVE' : 'ACCOUNT_INACTIVE',
+                    'code' => $beneficiaryBlocked ? 'BENEFICIARY_INACTIVE' : ($volunteerBlocked ? 'VOLUNTEER_INACTIVE' : 'ACCOUNT_INACTIVE'),
                 ], 403);
             }
 

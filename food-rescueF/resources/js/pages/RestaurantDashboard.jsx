@@ -590,7 +590,13 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
                             </button>
                           </>
                         )}
-                        {["accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
+                        {["accepted", "in_progress"].includes(r.status) && !r.donor_confirmed_at && (
+                          <button type="button" className="px-3 py-1.5 rounded-xl border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs font-medium"
+                            onClick={() => decide(r.id, "donor-confirm-handoff")}>
+                            {t("donor_confirm_handoff")}
+                          </button>
+                        )}
+                        {["accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery"].includes(r.delivery_status) && (
                           <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
                         )}
                       </div>

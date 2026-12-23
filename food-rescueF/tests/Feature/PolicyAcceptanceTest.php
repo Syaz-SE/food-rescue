@@ -39,11 +39,7 @@ class PolicyAcceptanceTest extends TestCase
                 'user_id' => $user->id, 'terms_version' => $current, 'terms_accepted' => true,
                 'privacy_policy_accepted' => true, 'accepted_at' => '2026-01-12 09:21:37',
             ]);
-            if (in_array($role, ['restaurant', 'beneficiary'], true)) {
-                $response->assertJsonMissingPath('token')->assertJsonPath('registration.review_status', 'incomplete');
-            } else {
-                $response->assertJsonPath('user.terms_version', $current)->assertJsonPath('user.has_outdated_terms', false);
-            }
+            $response->assertJsonMissingPath('token')->assertJsonPath('registration.review_status', 'incomplete');
         }
         $this->assertDatabaseCount('terms_acceptances', 3);
     }
@@ -132,8 +128,11 @@ class PolicyAcceptanceTest extends TestCase
 
     private function registration(string $role, string $email): array
     {
+        static $seq = 7000;
+        $seq++;
+
         return [
-            'name' => 'Policy test account', 'email' => $email, 'role' => $role,
+            'name' => 'Policy test account', 'email' => $email, 'phone' => '+96777000' . $seq, 'role' => $role,
             'password' => 'policy-test-password', 'password_confirmation' => 'policy-test-password',
         ];
     }

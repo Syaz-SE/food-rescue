@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             [
                 'full_name' => 'Platform Admin',
                 'password' => Hash::make(env('ADMIN_PASSWORD', 'admin')),
+                'phone' => '+967700000001',
                 'role' => 'admin',
                 'is_deleted' => false,
             ]
@@ -39,6 +40,7 @@ class DatabaseSeeder extends Seeder
             [
                 'full_name' => 'Green Leaf Bistro',
                 'password' => Hash::make('password123'),
+                'phone' => '+967700000002',
                 'role' => 'restaurant',
                 'is_deleted' => false,
             ]
@@ -48,6 +50,7 @@ class DatabaseSeeder extends Seeder
             [
                 'full_name' => 'Hope Shelter',
                 'password' => Hash::make('password123'),
+                'phone' => '+967700000003',
                 'role' => 'beneficiary',
                 'is_deleted' => false,
             ]
@@ -57,6 +60,7 @@ class DatabaseSeeder extends Seeder
             [
                 'full_name' => 'Alex Volunteer',
                 'password' => Hash::make('password123'),
+                'phone' => '+967700000004',
                 'role' => 'volunteer',
                 'is_deleted' => false,
             ]

@@ -10,12 +10,23 @@ import { api, formatApiError } from "../lib/api";
 export default function MyRequests() {
   const { t, lang } = useLang();
   const [items, setItems] = useState([]);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [type, setType] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get("/requests/mine").then(({ data }) => setItems(data))
-      .catch(() => toast.error(t("donor_load_failed"))).finally(() => setLoading(false));
-  }, []);
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      const params = {};
+      if (q.trim()) params.q = q.trim();
+      if (status) params.status = status;
+      if (type) params.type = type;
+      api.get("/requests/mine", { params }).then(({ data }) => setItems(data))
+        .catch(() => toast.error(t("donor_load_failed"))).finally(() => setLoading(false));
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [q, status, type]);
 
   async function change(id, action, payload = {}) {
     if (action === "cancel" && !window.confirm(t("benefit_cancel_confirm"))) return;
@@ -30,7 +41,39 @@ export default function MyRequests() {
 
   return (
     <DashboardLayout role="beneficiary">
-      <h1 className="text-3xl font-bold text-gray-900 tracking-tight mb-6">{t("my_requests")}</h1>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("my_requests")}</h1>
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("search_placeholder")}
+            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+            data-testid="my-requests-search"
+          />
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+            data-testid="my-requests-status"
+          >
+            <option value="">{t("donor_filter_all_statuses")}</option>
+            {["pending", "accepted", "in_progress", "completed", "rejected", "cancelled"].map((s) => (
+              <option key={s} value={s}>{t("request_state_" + s)}</option>
+            ))}
+          </select>
+          <select
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">{t("donor_filter_all_request_types")}</option>
+            <option value="pickup">{t("pickup")}</option>
+            <option value="delivery">{t("delivery")}</option>
+          </select>
+        </div>
+      </div>
       {loading ? (
         <div className="py-20 text-center text-gray-400">...</div>
       ) : items.length === 0 ? (
@@ -61,7 +104,7 @@ export default function MyRequests() {
                   {r.rejection_reason && <p className="text-sm text-gray-700">{t("rejection_reason")} · {r.rejection_reason}</p>}
                 </div>
               </div>
-              {["pending", "accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
+              {["pending", "accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery"].includes(r.delivery_status) && (
                 <button type="button" className="mt-3 text-sm text-rose-700 underline" onClick={() => change(r.id, "cancel")}>{t("benefit_cancel")}</button>
               )}
               {r.type === "pickup" && r.status === "accepted" && <div className="mt-4"><ReceiptForm benefit={r}

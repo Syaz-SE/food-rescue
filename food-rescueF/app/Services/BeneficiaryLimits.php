@@ -37,20 +37,28 @@ class BeneficiaryLimits
             return;
         }
 
-        $start = $at->copy()->utc()->startOfDay();
-        $used = FoodRequest::query()
-            ->where('beneficiary_id', $userId)->where('requests.unit', 'meal')
-            ->where('requests.created_at', '>=', $start)->where('requests.created_at', '<', $start->copy()->addDay())
-            ->selectRaw("COALESCE(SUM(CASE
-                WHEN requests.status IN ('pending','accepted','in_progress')
-                THEN requests.requested_quantity ELSE COALESCE(requests.received_quantity, 0) END), 0) AS used")
-            ->value('used');
+        $used = $this->consumedToday($userId, $at);
         $remaining = max(0, (int) floor($limit - $used));
         if ($meals > $remaining) {
             throw ValidationException::withMessages([
                 'requested_quantity' => "Daily meal limit reached. Remaining eligible meals: {$remaining}.",
             ]);
         }
+    }
+
+    public function consumedToday(int $userId, ?Carbon $at = null): float
+    {
+        $start = ($at ?? now())->copy()->utc()->startOfDay();
+
+        return (float) FoodRequest::query()
+            ->where('beneficiary_id', $userId)
+            ->where('requests.unit', 'meal')
+            ->where('requests.created_at', '>=', $start)
+            ->where('requests.created_at', '<', $start->copy()->addDay())
+            ->selectRaw("COALESCE(SUM(CASE
+                WHEN requests.status IN ('pending','accepted','in_progress')
+                THEN requests.requested_quantity ELSE COALESCE(requests.received_quantity, 0) END), 0) AS used")
+            ->value('used');
     }
 
     public function audit(string $type, ?int $beneficiaryId, ?int $old, ?int $new, int $actorId): void

@@ -67,11 +67,16 @@ class AdminDonorController extends Controller
         $request->validate(['include_donations' => ['sometimes', 'boolean']]);
         $donor = $this->donor($id);
         $statistics = $this->statistics($donor);
+        $deliveredByUnit = $donor->foods()->whereNotNull('unit')->whereNotNull('original_quantity')
+            ->selectRaw('unit, ROUND(SUM(COALESCE(received_quantity, 0)), 3) AS delivered_quantity')
+            ->groupBy('unit')->orderBy('unit')->pluck('delivered_quantity', 'unit')
+            ->map(fn ($v) => (float) $v)->all();
         $details = $this->summary($donor) + [
             'account_email' => $donor->email,
             'organization' => $organizations->details($donor->donorOrganization),
             'donation_count' => $statistics['total'],
             'donation_statistics' => $statistics,
+            'delivered_by_unit' => $deliveredByUnit,
         ];
         if ($request->boolean('include_donations', true)) {
             $foods = $donor->foods()->with('category')->latest()->orderByDesc('id')->get();

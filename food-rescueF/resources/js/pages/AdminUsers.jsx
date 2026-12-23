@@ -8,7 +8,7 @@ import { api, formatApiError } from "../lib/api";
 
 const emptyFilters = { search: "", role: "", status: "" };
 const statistics = ["total", "donors", "beneficiaries", "volunteers", "active", "inactive"];
-const roles = ["restaurant", "beneficiary", "volunteer", "admin"];
+const roles = ["restaurant", "individual_beneficiary", "institutional_beneficiary", "beneficiary", "volunteer", "admin"];
 const roleColors = {
   restaurant: "bg-amber-50 text-amber-900",
   beneficiary: "bg-sky-50 text-sky-900",
@@ -29,7 +29,7 @@ const profileFields = {
     { key: "beneficiary_type", options: ["individual", "association", "organization"] },
     { key: "org_name", maxLength: 255 },
     { key: "family_members_count", type: "number", min: 1, max: 65535 },
-    { key: "priority_level", options: ["low", "normal", "high"] },
+    { key: "priority_level", options: ["low", "normal", "medium", "high"] },
     { key: "daily_limit", type: "number", min: 0, max: 2147483647 },
     { key: "license_number", maxLength: 64 },
     { key: "contact_person", maxLength: 255 },
@@ -47,8 +47,8 @@ const profileFields = {
 };
 const commonFields = [
   { key: "full_name", required: true, maxLength: 255 },
-  { key: "email", label: "email", type: "email", required: true, maxLength: 255 },
-  { key: "phone_number", type: "tel", maxLength: 50 },
+  { key: "email", label: "email", type: "email", maxLength: 255 },
+  { key: "phone_number", type: "tel", required: true, maxLength: 50 },
 ];
 
 export default function AdminUsers() {
@@ -124,6 +124,10 @@ export default function AdminUsers() {
             <select className={inputClass} value={filters.status} onChange={(event) => filter("status", event.target.value)}>
               <option value="">{t("donor_all_statuses")}</option>
               <option value="active">{t("donor_active")}</option>
+              <option value="pending">{t("donor_status_pending")}</option>
+              <option value="rejected">{t("donor_status_rejected")}</option>
+              <option value="suspended">{t("status_badge_suspended")}</option>
+              <option value="incomplete">{t("donor_status_incomplete")}</option>
               <option value="inactive">{t("donor_inactive")}</option>
             </select>
           </label>
@@ -153,7 +157,7 @@ export default function AdminUsers() {
                       <td className="p-3"><bdi>{user.email}</bdi></td>
                       <td className="whitespace-nowrap p-3"><bdi>{user.phone_number ?? "—"}</bdi></td>
                       <td className="p-3"><TypeBadge value={user.user_type} /></td>
-                      <td className="p-3"><AccountBadge value={user.account_status} /></td>
+                      <td className="p-3"><AccountBadge value={user.detailed_status ?? user.account_status} /></td>
                       <td className="whitespace-nowrap p-3">{dateLabel(user.created_at, lang)}</td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-x-3 gap-y-2">
@@ -199,10 +203,25 @@ function TypeBadge({ value }) {
 
 function AccountBadge({ value }) {
   const { t } = useLang();
-  const active = value === "active";
+  const styles = {
+    active: "bg-emerald-50 text-emerald-800",
+    pending: "bg-amber-50 text-amber-800",
+    rejected: "bg-rose-50 text-rose-800",
+    suspended: "bg-rose-100 text-rose-900",
+    incomplete: "bg-gray-100 text-gray-700",
+    inactive: "bg-gray-100 text-gray-700",
+  };
+  const labels = {
+    active: "donor_active",
+    pending: "donor_status_pending",
+    rejected: "donor_status_rejected",
+    suspended: "status_badge_suspended",
+    incomplete: "donor_status_incomplete",
+    inactive: "donor_inactive",
+  };
   return (
-    <span className={"inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + (active ? "bg-emerald-50 text-emerald-800" : "bg-gray-100 text-gray-700")}>
-      {t(active ? "donor_active" : "donor_inactive")}
+    <span className={"inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + (styles[value] || styles.inactive)}>
+      {t(labels[value] || "donor_inactive")}
     </span>
   );
 }
@@ -243,7 +262,9 @@ function UserDialog({ action, onClose, onEdit, onChanged }) {
     try {
       if (mode === "activation") {
         const endpoint = donor ? "/admin/donors/" : "/admin/users/";
-        const body = donor ? { active: activate, version: user.registration.version, reason: reason.trim() || null } : { active: activate };
+        const body = donor
+          ? { active: activate, version: user.registration.version, reason: reason.trim() || null }
+          : { active: activate, ...(reason.trim() ? { reason: reason.trim() } : {}) };
         await api.patch(endpoint + user.id + "/activation", body);
         toast.success(t(activate ? "users_activated" : "users_deactivated"));
         onChanged();
@@ -267,9 +288,9 @@ function UserDialog({ action, onClose, onEdit, onChanged }) {
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!busy) save(); }}>
           <p className="font-medium" dir="auto">{user.full_name}</p>
           <p className="text-sm text-gray-700">{t(activate ? "users_activate_confirm" : "users_deactivate_confirm")}</p>
-          {donor && !activate && (
+          {!activate && (
             <label className="block space-y-1 text-sm font-medium">
-              {t("donor_reason")}<textarea className={inputClass} required maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} />
+              {t("donor_reason")}<textarea className={inputClass} required={donor} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} />
             </label>
           )}
           {error && <SaveError error={error} />}
@@ -314,7 +335,7 @@ function UserDetails({ record }) {
         <Detail label="users_updated" value={dateLabel(record.updated_at, lang)} />
       </dl>
       <PolicyAcceptance acceptance={record.policy_acceptance} />
-      {registration ? (
+      {record.user_type === "restaurant" && registration ? (
         <section className="space-y-4 border-t border-gray-100 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <p>{t("donor_review_status")} <strong>{t("donor_status_" + registration.review_status)}</strong></p>
@@ -335,6 +356,8 @@ function UserDetails({ record }) {
       ) : roleFields.length > 0 && <p className="text-sm text-gray-600">{t("users_no_profile")}</p>}
       {record.user_type === "beneficiary" &&
         <Link className={actionClass} to={"/admin/beneficiaries/" + record.id}>{t("admin_beneficiaries")}</Link>}
+      {record.user_type === "volunteer" &&
+        <Link className={actionClass} to={"/admin/volunteers/" + record.id}>{t("admin_volunteers")}</Link>}
     </>
   );
 }

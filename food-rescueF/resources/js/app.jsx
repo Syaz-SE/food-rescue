@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 
 import { AuthProvider } from "./context/AuthContext";
@@ -19,7 +19,9 @@ import AdminDashboard from "./pages/AdminDashboard";
 import AdminUsers from "./pages/AdminUsers";
 import { AdminBeneficiaries, AdminBeneficiaryDetails } from "./pages/AdminBeneficiaries";
 import { AdminDonorDetails, AdminDonorList } from "./pages/AdminDonors";
-import DonorRegistration, { BeneficiaryApplication, DonorApplication } from "./pages/DonorRegistration";
+import { AdminVolunteers, AdminVolunteerDetails } from "./pages/AdminVolunteers";
+import AdminMatching from "./pages/AdminMatching";
+import DonorRegistration, { BeneficiaryApplication, DonorApplication, VolunteerApplication } from "./pages/DonorRegistration";
 import Terms from "./pages/Terms";
 import Account from "./pages/Account";
 
@@ -35,6 +37,7 @@ function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/donor/registration" element={<DonorApplication />} />
             <Route path="/beneficiary/registration" element={<BeneficiaryApplication />} />
+            <Route path="/volunteer/registration" element={<VolunteerApplication />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/account" element={<Protected allowOutdatedTerms><Account /></Protected>} />
 
@@ -56,10 +59,14 @@ function App() {
             <Route path="/admin/beneficiaries/:id" element={<Protected roles={["admin"]}><AdminBeneficiaryDetails /></Protected>} />
             <Route path="/admin/donors" element={<Protected roles={["admin"]}><AdminDonorList /></Protected>} />
             <Route path="/admin/donors/:id" element={<Protected roles={["admin"]}><AdminDonorDetails /></Protected>} />
+            <Route path="/admin/volunteers" element={<Protected roles={["admin"]}><AdminVolunteers /></Protected>} />
+            <Route path="/admin/volunteers/:id" element={<Protected roles={["admin"]}><AdminVolunteerDetails /></Protected>} />
             <Route path="/admin/foods" element={<Protected roles={["admin"]}><AdminDashboard tab="foods" /></Protected>} />
             <Route path="/admin/requests" element={<Protected roles={["admin"]}><AdminDashboard tab="requests" /></Protected>} />
+            <Route path="/admin/matching" element={<Protected roles={["admin"]}><AdminMatching /></Protected>} />
             <Route path="/admin/deliveries" element={<Protected roles={["admin"]}><AdminDashboard tab="deliveries" /></Protected>} />
             <Route path="/admin/analytics" element={<Protected roles={["admin"]}><AdminDashboard tab="analytics" /></Protected>} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
       </AuthProvider>

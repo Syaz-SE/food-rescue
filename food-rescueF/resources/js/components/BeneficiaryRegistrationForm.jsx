@@ -20,6 +20,8 @@ const fields = [
   { name: "national_id", label: "beneficiary_national_id", inputMode: "numeric", pattern: "[0-9٠-٩۰-۹]{6,20}", maxLength: 20 },
   { name: "phone_number", label: "users_phone_number", type: "tel", inputMode: "tel", maxLength: 32 },
   { name: "address", label: "beneficiary_address", maxLength: 500, multiline: true },
+  { name: "latitude", label: "donor_latitude", type: "number", step: "any", min: -90, max: 90, optional: true },
+  { name: "longitude", label: "donor_longitude", type: "number", step: "any", min: -180, max: 180, optional: true },
 ];
 const identityDocuments = ["identity_front", "identity_back"];
 
@@ -36,7 +38,7 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
   const submitting = useRef(false);
 
   const association = ["association", "organization"].includes(type);
-  const documentNames = association ? [...identityDocuments, "registration_document"] : identityDocuments;
+  const documentNames = association ? [...identityDocuments, "registration_document", "official_letter"] : identityDocuments;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -44,12 +46,14 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
 
     const body = new FormData(event.currentTarget);
     body.set("beneficiary_type", type);
-    body.set("account_email", application.credentials.email);
+    body.set("identifier", application.credentials.identifier || application.credentials.email);
     body.set("password", application.credentials.password);
     body.set("version", registration.version);
     for (const name of documentNames) {
       if (!files[name]) body.delete(name);
     }
+    if (!body.get("latitude")) body.delete("latitude");
+    if (!body.get("longitude")) body.delete("longitude");
 
     submitting.current = true;
     setErrors({});
@@ -112,7 +116,8 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
           <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
             <legend className="mb-3 font-medium text-gray-900">{t("donor_documents")}</legend>
             {documentNames.map((name) => (
-              <DocumentField key={name} name={name} identity={name !== "registration_document"} file={files[name]}
+              <DocumentField key={name} name={name} identity={!["registration_document", "official_letter"].includes(name)}
+                optional={name === "official_letter"} file={files[name]}
                 onChange={(key, value) => setFiles((current) => ({ ...current, [key]: value }))}
                 uploaded={Boolean(documents[name])} allowDownload={false} invalid={Boolean(errors[name])} />
             ))}

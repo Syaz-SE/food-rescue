@@ -41,7 +41,7 @@ class AccountTest extends TestCase
             ->assertJsonMissingPath('token');
         $this->requested('GET', '/auth/me/'.$other->id, [], $token)->assertNotFound();
 
-        $profile = ['name' => '  Updated account  ', 'phone' => ''];
+        $profile = ['name' => '  Updated account  ', 'address' => 'Main Street 42'];
         $loginEmail = $email;
         if ($role !== 'admin') {
             $profile['email'] = 'NEW@example.test';
@@ -51,11 +51,12 @@ class AccountTest extends TestCase
         $this->requested('PATCH', '/auth/me', $profile, $token)->assertOk()
             ->assertJsonPath('name', 'Updated account')
             ->assertJsonPath('email', $loginEmail)
-            ->assertJsonPath('phone', null)
+            ->assertJsonPath('address', 'Main Street 42')
+            ->assertJsonPath('phone', $user->phone)
             ->assertJsonPath('role', $role);
         $this->assertDatabaseHas('users', [
             'id' => $user->id, 'full_name' => 'Updated account', 'email' => $loginEmail,
-            'phone' => null, 'role' => $role, 'terms_version' => $user->terms_version,
+            'address' => 'Main Street 42', 'phone' => $user->phone, 'role' => $role, 'terms_version' => $user->terms_version,
         ]);
         $this->requested('GET', '/auth/me', [], $token)->assertOk()->assertJsonPath('name', 'Updated account');
         $this->login($loginEmail, 'original-secret')->assertOk()->assertJsonPath('user.name', 'Updated account');
@@ -108,8 +109,11 @@ class AccountTest extends TestCase
         $token = $user->createToken('test')->plainTextToken;
 
         $this->requested('PATCH', '/auth/me', [
-            'name' => '', 'email' => 'not-an-email', 'phone' => str_repeat('1', 51),
-        ], $token)->assertUnprocessable()->assertJsonValidationErrors(['name', 'email', 'phone']);
+            'name' => '', 'email' => 'not-an-email',
+        ], $token)->assertUnprocessable()->assertJsonValidationErrors(['name', 'email']);
+        $this->requested('PATCH', '/auth/me', [
+            'phone' => '+967799999999',
+        ], $token)->assertUnprocessable()->assertJsonValidationErrors(['phone']);
         $this->requested('PATCH', '/auth/me', ['email' => 'OTHER@example.test'], $token)
             ->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->requested('PATCH', '/auth/me', ['email' => 'ADMIN@example.test'], $token)
@@ -158,7 +162,7 @@ class AccountTest extends TestCase
         $initial = 'initial-admin-secret';
         $new = 'changed-admin-secret';
         $this->requested('POST', '/auth/register', [
-            'name' => 'Public account', 'email' => strtoupper($email), 'role' => 'beneficiary',
+            'name' => 'Public account', 'email' => strtoupper($email), 'phone' => '+967711223344', 'role' => 'beneficiary',
             'password' => $initial, 'password_confirmation' => $initial,
         ] + $this->policyConsent())->assertUnprocessable()->assertJsonValidationErrors('email');
         $token = $this->login($email, $initial)->assertOk()->assertJsonPath('user.role', 'admin')->json('token');

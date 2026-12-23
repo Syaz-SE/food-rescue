@@ -5,19 +5,33 @@ import { DashboardLayout } from "../components/Layout";
 import { StatusBadge, StatusTracker } from "../components/Status";
 import { EmptyState } from "./Browse";
 import ReceiptForm from "../components/ReceiptForm";
+import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 
 export default function VolunteerDashboard({ tab = "available" }) {
   const { t } = useLang();
+  const { user, setUser } = useAuth();
   const [avail, setAvail] = useState([]);
   const [mine, setMine] = useState([]);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const [togglingAvail, setTogglingAvail] = useState(false);
+
+  const availability = user?.profile?.availability_status ?? "available";
 
   const load = async () => {
     setLoading(true);
     try {
-      const [a, m] = await Promise.all([api.get("/deliveries/available"), api.get("/deliveries/mine")]);
+      const availParams = q.trim() ? { q: q.trim() } : {};
+      const mineParams = {};
+      if (q.trim()) mineParams.q = q.trim();
+      if (status) mineParams.status = status;
+      const [a, m] = await Promise.all([
+        api.get("/deliveries/available", { params: availParams }),
+        api.get("/deliveries/mine", { params: mineParams }),
+      ]);
       setAvail(a.data);
       setMine(m.data);
     } finally {
@@ -26,23 +40,61 @@ export default function VolunteerDashboard({ tab = "available" }) {
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    const timer = window.setTimeout(load, 180);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line
+  }, [q, status, tab]);
+
+  const toggleAvailability = async () => {
+    const next = availability === "available" ? "unavailable" : "available";
+    setTogglingAvail(true);
+    try {
+      const { data } = await api.patch("/volunteer/availability", { availability_status: next });
+      setUser(data);
+      toast.success(t("users_saved"));
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("users_save_error"));
+    } finally {
+      setTogglingAvail(false);
+    }
+  };
 
   const accept = async (id) => {
     try {
       await api.post(`/deliveries/${id}/accept`);
-      toast.success("Delivery accepted");
+      toast.success(t("delivery_state_on_the_way"));
       load();
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || err.message);
+      toast.error(formatApiError(err.response?.data?.detail ?? err.response?.data?.message) || err.message);
     }
   };
 
-  const updateStatus = async (id, status, payload = {}) => {
+  const acceptAssignment = async (deliveryId) => {
     try {
-      await api.patch(`/deliveries/${id}/status`, { status, ...payload });
-      toast.success("Status updated");
+      await api.post(`/deliveries/${deliveryId}/accept-assignment`);
+      toast.success(t("delivery_state_on_the_way"));
+      load();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || err.message);
+    }
+  };
+
+  const declineAssignment = async (deliveryId) => {
+    const reason = window.prompt(t("donor_reason"));
+    if (!reason || !reason.trim()) return;
+    try {
+      await api.post(`/deliveries/${deliveryId}/decline-assignment`, { reason: reason.trim() });
+      toast.success(t("delivery_state_declined"));
+      load();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || err.message);
+    }
+  };
+
+  const updateStatus = async (id, nextStatus, payload = {}) => {
+    try {
+      await api.patch(`/deliveries/${id}/status`, { status: nextStatus, ...payload });
+      toast.success(t("benefit_updated"));
       load();
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.detail ?? err.response?.data?.message));
@@ -51,8 +103,50 @@ export default function VolunteerDashboard({ tab = "available" }) {
 
   return (
     <DashboardLayout role="volunteer">
-      <h1 className="text-3xl font-bold text-gray-900 tracking-tight mb-2">{tab === "available" ? t("available_deliveries") : t("deliveries")}</h1>
-      <p className="text-gray-500 mb-8">{t("for_volunteers")}</p>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900 tracking-tight mb-1">
+            {tab === "available" ? t("available_deliveries") : t("deliveries")}
+          </h1>
+          <p className="text-gray-500">{t("for_volunteers")}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={togglingAvail}
+            onClick={toggleAvailability}
+            className={`px-3 py-2 rounded-xl text-xs font-medium border ${
+              availability === "available"
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                : "bg-gray-100 text-gray-700 border-gray-200"
+            }`}
+            data-testid="volunteer-availability-toggle"
+          >
+            {t("users_availability_status")}: {t("users_value_" + availability)}
+          </button>
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("search_placeholder")}
+            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+            data-testid="volunteer-search"
+          />
+          {tab === "mine" && (
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+              data-testid="volunteer-status-filter"
+            >
+              <option value="">{t("donor_filter_all_statuses")}</option>
+              {["awaiting_acceptance", "on_the_way", "picked_up", "in_delivery", "delivered", "declined", "cancelled"].map((s) => (
+                <option key={s} value={s}>{t("delivery_state_" + s)}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
 
       {loading ? (
         <div className="py-10 text-center text-gray-400">...</div>
@@ -94,26 +188,53 @@ export default function VolunteerDashboard({ tab = "available" }) {
                 </div>
                 <div className="flex-1 min-w-[200px]">
                   <div className="flex items-center gap-3 flex-wrap">
-                    <h3 className="font-semibold text-gray-900">{r.request?.food_title}</h3>
+                    <h3 className="font-semibold text-gray-900">{r.food_title || r.request?.food_title}</h3>
                     <StatusBadge status={r.status} />
                   </div>
-                  <p className="text-sm text-gray-500 mt-1">{t("from")}: {r.request?.restaurant_name}</p>
-                  <p className="text-sm text-gray-500">{t("to")}: {r.request?.delivery_address}</p>
+                  <p className="text-sm text-gray-500 mt-1">{t("from")}: {r.restaurant_name || r.request?.restaurant_name}</p>
+                  <p className="text-sm text-gray-500">{t("to")}: {r.delivery_address || r.request?.delivery_address}</p>
                   {r.request?.received_quantity != null && <p className="text-sm">{t("donation_received_quantity")} {r.request.received_quantity}</p>}
+                  {r.decline_reason && <p className="text-xs text-rose-700 mt-1">{r.decline_reason}</p>}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {r.status === "awaiting_acceptance" && (
+                    <>
+                      <button onClick={() => acceptAssignment(r.id)} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">
+                        {t("accept")}
+                      </button>
+                      <button onClick={() => declineAssignment(r.id)} className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-sm font-medium">
+                        {t("reject")}
+                      </button>
+                    </>
+                  )}
                   {r.status === "on_the_way" && (
-                    <button onClick={() => updateStatus(r.id, "picked_up")} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`picked-${r.id}`}>
-                      {t("mark_picked_up")}
+                    <>
+                      <button onClick={() => updateStatus(r.id, "picked_up")} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`picked-${r.id}`}>
+                        {t("mark_picked_up")}
+                      </button>
+                      <button onClick={() => declineAssignment(r.id)} className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-sm font-medium">
+                        {t("cancel")}
+                      </button>
+                    </>
+                  )}
+                  {r.status === "picked_up" && (
+                    <button onClick={() => updateStatus(r.id, "in_delivery")} className="px-4 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-sm font-medium">
+                      {t("delivery_state_in_delivery")}
                     </button>
                   )}
                 </div>
               </div>
-              {r.status === "picked_up" && r.request && <div className="mt-3"><ReceiptForm benefit={r.request} action={t("mark_delivered")}
-                onSave={(payload) => updateStatus(r.id, "delivered", payload)} /></div>}
-              {r.status !== "cancelled" && <div className="mt-6 pt-6 border-t border-gray-100">
-                <StatusTracker status={r.status} />
-              </div>}
+              {["picked_up", "in_delivery"].includes(r.status) && r.request && (
+                <div className="mt-3">
+                  <ReceiptForm benefit={r.request} action={t("mark_delivered")}
+                    onSave={(payload) => updateStatus(r.id, "delivered", payload)} />
+                </div>
+              )}
+              {!["cancelled", "declined"].includes(r.status) && (
+                <div className="mt-6 pt-6 border-t border-gray-100">
+                  <StatusTracker status={r.status === "in_delivery" ? "picked_up" : r.status} />
+                </div>
+              )}
             </div>
           ))}
         </div>

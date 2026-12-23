@@ -4,9 +4,13 @@ use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminBeneficiaryController;
 use App\Http\Controllers\Api\AdminBeneficiaryLimitController;
+use App\Http\Controllers\Api\AdminDeliveryController;
 use App\Http\Controllers\Api\AdminDonorController;
 use App\Http\Controllers\Api\AdminFoodMonitoringController;
+use App\Http\Controllers\Api\AdminMatchingController;
+use App\Http\Controllers\Api\AdminReportController;
 use App\Http\Controllers\Api\AdminUserController;
+use App\Http\Controllers\Api\AdminVolunteerController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BeneficiaryRegistrationController;
 use App\Http\Controllers\Api\DeliveryController;
@@ -15,8 +19,10 @@ use App\Http\Controllers\Api\FoodController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\RequestController;
 use App\Http\Controllers\Api\TermsController;
+use App\Http\Controllers\Api\VolunteerRegistrationController;
 use App\Services\DonorOrganizationService;
 use App\Services\BeneficiaryRegistrationService;
+use App\Services\VolunteerRegistrationService;
 use Illuminate\Support\Facades\Route;
 
 // Public
@@ -30,6 +36,11 @@ Route::middleware('throttle:20,1')->prefix('beneficiary/registration')->group(fu
     Route::post('/access', [BeneficiaryRegistrationController::class, 'access']);
     Route::post('/', [BeneficiaryRegistrationController::class, 'submit']);
 });
+Route::middleware('throttle:20,1')->prefix('volunteer/registration')->group(function () {
+    Route::post('/access', [VolunteerRegistrationController::class, 'access']);
+    Route::post('/', [VolunteerRegistrationController::class, 'submit']);
+});
+Route::get('/food/categories', [FoodController::class, 'categories']);
 Route::get('/food', [FoodController::class, 'index']);
 Route::get('/food/{id}', [FoodController::class, 'show'])->whereNumber('id');
 Route::get('/terms/current', [TermsController::class, 'current']);
@@ -38,6 +49,8 @@ Route::get('/terms/current', [TermsController::class, 'current']);
 Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::patch('/auth/me', [AccountController::class, 'update']);
+    Route::post('/auth/phone/request-otp', [AccountController::class, 'requestPhoneChangeOtp'])->middleware('throttle:5,1');
+    Route::post('/auth/phone/verify-otp', [AccountController::class, 'verifyPhoneChangeOtp'])->middleware('throttle:10,1');
     Route::put('/auth/password', [AccountController::class, 'changePassword']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
 
@@ -47,6 +60,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+    Route::post('/requests/{id}/report-conflict', [RequestController::class, 'reportConflict'])->whereNumber('id');
 
     // Private organization details in the donor's personal account.
     Route::middleware('role:restaurant')->prefix('donor/organization')->group(function () {
@@ -59,7 +73,6 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Restaurant
     Route::middleware(['role:restaurant', 'terms.accepted'])->group(function () {
-        Route::get('/food/categories', [FoodController::class, 'categories']);
         Route::get('/food/mine', [FoodController::class, 'mine']);
         Route::post('/food', [FoodController::class, 'store']);
         Route::put('/food/{id}', [FoodController::class, 'update']);
@@ -68,6 +81,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/requests/restaurant', [RequestController::class, 'forRestaurant']);
         Route::patch('/requests/{id}/accept', [RequestController::class, 'accept']);
         Route::patch('/requests/{id}/reject', [RequestController::class, 'reject']);
+        Route::patch('/requests/{id}/donor-confirm-handoff', [RequestController::class, 'donorConfirmHandoff'])->whereNumber('id');
         Route::patch('/requests/{id}/donor-cancel', [RequestController::class, 'cancel'])->whereNumber('id');
     });
 
@@ -81,9 +95,12 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Volunteer
     Route::middleware(['role:volunteer', 'terms.accepted'])->group(function () {
+        Route::patch('/volunteer/availability', [AccountController::class, 'updateVolunteerAvailability']);
         Route::get('/deliveries/available', [DeliveryController::class, 'available']);
         Route::get('/deliveries/mine', [DeliveryController::class, 'mine']);
         Route::post('/deliveries/{requestId}/accept', [DeliveryController::class, 'accept']);
+        Route::post('/deliveries/{deliveryId}/accept-assignment', [DeliveryController::class, 'acceptAssignment'])->whereNumber('deliveryId');
+        Route::post('/deliveries/{deliveryId}/decline-assignment', [DeliveryController::class, 'declineAssignment'])->whereNumber('deliveryId');
         Route::patch('/deliveries/{deliveryId}/status', [DeliveryController::class, 'updateStatus']);
     });
 
@@ -98,6 +115,13 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/beneficiaries/{id}/documents/{document}', [AdminBeneficiaryController::class, 'document'])
             ->whereNumber('id')->whereIn('document', BeneficiaryRegistrationService::DOCUMENTS);
         Route::patch('/beneficiaries/{id}/review', [AdminBeneficiaryController::class, 'review'])->whereNumber('id');
+        Route::patch('/beneficiaries/{id}/need-level', [AdminBeneficiaryController::class, 'updateNeedLevel'])->whereNumber('id');
+        Route::get('/volunteers', [AdminVolunteerController::class, 'index']);
+        Route::get('/volunteers/{id}', [AdminVolunteerController::class, 'show'])->whereNumber('id');
+        Route::get('/volunteers/{id}/documents/{document}', [AdminVolunteerController::class, 'document'])
+            ->whereNumber('id')->whereIn('document', VolunteerRegistrationService::DOCUMENTS);
+        Route::patch('/volunteers/{id}/review', [AdminVolunteerController::class, 'review'])->whereNumber('id');
+        Route::patch('/volunteers/{id}/activation', [AdminVolunteerController::class, 'activation'])->whereNumber('id');
         Route::get('/donors', [AdminDonorController::class, 'index']);
         Route::get('/donors/{id}', [AdminDonorController::class, 'show'])->whereNumber('id');
         Route::get('/donors/{id}/donations', [AdminDonorController::class, 'donations'])->whereNumber('id');
@@ -116,9 +140,27 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/requests', [AdminController::class, 'requests']);
         Route::get('/foods/monitor', [AdminFoodMonitoringController::class, 'foods']);
         Route::get('/foods/{id}', [AdminFoodMonitoringController::class, 'food'])->whereNumber('id');
+        Route::post('/foods/{id}/cancel', [AdminFoodMonitoringController::class, 'cancelFood'])->whereNumber('id');
         Route::get('/requests/monitor', [AdminFoodMonitoringController::class, 'requests']);
         Route::get('/requests/{id}', [AdminFoodMonitoringController::class, 'benefit'])->whereNumber('id');
+        Route::patch('/requests/{id}/accept', [AdminMatchingController::class, 'acceptRequest'])->whereNumber('id');
+        Route::patch('/requests/{id}/reject', [AdminMatchingController::class, 'rejectRequest'])->whereNumber('id');
+        Route::get('/matching/foods/{foodId}', [AdminMatchingController::class, 'forFood'])->whereNumber('foodId');
+        Route::get('/matching/requests/{requestId}', [AdminMatchingController::class, 'forRequest'])->whereNumber('requestId');
+        Route::post('/matching/{recommendationId}/accept', [AdminMatchingController::class, 'acceptRecommendation'])->whereNumber('recommendationId');
+        Route::post('/matching/{recommendationId}/reject', [AdminMatchingController::class, 'rejectRecommendation'])->whereNumber('recommendationId');
+        Route::post('/matching/process-urgent', [AdminMatchingController::class, 'runUrgentAutoApproval']);
+        Route::get('/settings/urgent-matching', [AdminMatchingController::class, 'getUrgentSettings']);
+        Route::put('/settings/urgent-matching', [AdminMatchingController::class, 'updateUrgentSettings']);
+        Route::get('/conflicts', [AdminMatchingController::class, 'conflicts']);
+        Route::post('/requests/{id}/resolve-conflict', [AdminMatchingController::class, 'resolveConflict'])->whereNumber('id');
         Route::get('/deliveries', [AdminController::class, 'deliveries']);
+        Route::get('/deliveries/manage', [AdminDeliveryController::class, 'index']);
+        Route::get('/requests/{id}/suggested-volunteers', [AdminDeliveryController::class, 'suggestedVolunteers'])->whereNumber('id');
+        Route::post('/requests/{id}/assign-volunteer', [AdminDeliveryController::class, 'assignVolunteer'])->whereNumber('id');
+        Route::get('/stats/comprehensive', [AdminReportController::class, 'comprehensiveStats']);
+        Route::get('/foods/expiring', [AdminReportController::class, 'expiringFoods']);
+        Route::get('/reports/{type}', [AdminReportController::class, 'report'])->whereIn('type', AdminReportController::REPORT_TYPES);
         Route::get('/analytics', [AdminController::class, 'analytics']);
         Route::get('/terms/outdated-users', [TermsController::class, 'outdatedUsers']);
         Route::post('/terms/publish', [TermsController::class, 'publish']);

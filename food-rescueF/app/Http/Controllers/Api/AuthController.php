@@ -7,7 +7,9 @@ use App\Http\Resources\UserResource;
 use App\Models\Beneficiary;
 use App\Models\DonorOrganization;
 use App\Models\User;
+use App\Models\Volunteer;
 use App\Services\TermsService;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -16,28 +18,34 @@ use Illuminate\Validation\Rule;
 class AuthController extends Controller
 {
     /**
-     * Public registration. Admin role is NEVER allowed here.
+     * Public registration. Phone is required & unique; email is optional.
+     * Admin role is NEVER allowed here.
      */
     public function register(Request $request, TermsService $termsService)
     {
         if (is_string($request->input('email'))) {
-            $request->merge(['email' => strtolower($request->input('email'))]);
+            $trimmedEmail = trim($request->input('email'));
+            $request->merge(['email' => $trimmedEmail === '' ? null : strtolower($trimmedEmail)]);
+        }
+        if (is_string($request->input('phone'))) {
+            $request->merge(['phone' => PhoneNumber::normalize($request->input('phone'))]);
         }
 
+        $adminEmail = strtolower((string) env('ADMIN_EMAIL', 'admin@gmail.com'));
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::notIn([strtolower(env('ADMIN_EMAIL', 'admin@gmail.com'))]), 'unique:users,email'],
+            'phone' => ['required', 'string', 'max:50', 'regex:' . PhoneNumber::REGEX, 'unique:users,phone'],
+            'email' => ['nullable', 'email', 'max:255', Rule::notIn([$adminEmail]), 'unique:users,email'],
             'password' => ['required', 'string', 'min:6', 'confirmed'],
-            'phone' => ['nullable', 'string', 'max:50'],
             'role' => ['required', Rule::in(['restaurant', 'beneficiary', 'volunteer'])],
         ] + TermsService::acceptanceRules());
 
         $user = DB::transaction(function () use ($data, $termsService) {
             $user = User::create([
                 'full_name' => $data['name'],
-                'email' => $data['email'],
+                'email' => $data['email'] ?? null,
                 'password' => Hash::make($data['password']),
-                'phone' => $data['phone'] ?? null,
+                'phone' => $data['phone'],
                 'role' => $data['role'],
                 'is_deleted' => false,
             ]);
@@ -45,100 +53,147 @@ class AuthController extends Controller
             $termsService->recordAcceptance($user, $data['policy_version']);
             if ($user->role === 'beneficiary') {
                 $user->beneficiary()->forceCreate(['review_status' => Beneficiary::INCOMPLETE]);
+            } elseif ($user->role === 'volunteer') {
+                $user->volunteer()->forceCreate([
+                    'full_name' => $user->full_name,
+                    'phone_number' => $user->phone,
+                    'review_status' => Volunteer::INCOMPLETE,
+                    'availability_status' => 'available',
+                ]);
             }
 
             return $user->fresh();
         });
 
         if ($user->role === 'restaurant') {
-            return response()->json(['registration' => DonorOrganization::registration(null)], 201);
+            return response()->json(['registration' => DonorOrganization::registration(null) + ['role' => 'restaurant']], 201);
         }
         if ($user->role === 'beneficiary') {
-            return response()->json(['registration' => $user->beneficiary->registration()], 201);
+            return response()->json(['registration' => $user->beneficiary->registration() + ['role' => 'beneficiary']], 201);
         }
 
-        $token = $user->createToken('api-token')->plainTextToken;
-        return response()->json([
-            'user' => new UserResource($user),
-            'token' => $token,
-        ], 201);
+        return response()->json(['registration' => $user->volunteer->registration()], 201);
     }
 
     /**
-     * Login against the stored hash, with initial provisioning for the configured admin.
+     * Login using phone number or email address + password.
+     * Supports `identifier` (preferred) or legacy `email` field.
      */
     public function login(Request $request)
     {
         $data = $request->validate([
-            'email' => ['required', 'email'],
+            'identifier' => ['required_without:email', 'nullable', 'string', 'max:255'],
+            'email' => ['required_without:identifier', 'nullable', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
 
-        $email = strtolower(trim($data['email']));
+        $rawIdentifier = trim((string) ($data['identifier'] ?? $data['email'] ?? ''));
+        $emailLookup = strtolower($rawIdentifier);
+        $phoneLookup = PhoneNumber::normalize($rawIdentifier);
         $password = $data['password'];
 
-        $user = User::withTrashed()->where('email', $email)->first();
-        $adminEmail = strtolower(env('ADMIN_EMAIL', 'admin@gmail.com'));
-        $adminPassword = env('ADMIN_PASSWORD', 'admin');
-        if (!$user && $email === $adminEmail && $password === $adminPassword) {
+        $user = User::withTrashed()
+            ->where(function ($q) use ($emailLookup, $phoneLookup) {
+                $q->where('email', $emailLookup);
+                if ($phoneLookup !== null) {
+                    $q->orWhere('phone', $phoneLookup);
+                }
+            })
+            ->first();
+
+        $adminEmail = strtolower((string) env('ADMIN_EMAIL', 'admin@gmail.com'));
+        $adminPassword = (string) env('ADMIN_PASSWORD', 'admin');
+        if (!$user && $emailLookup === $adminEmail && $password === $adminPassword) {
+            $adminPhone = PhoneNumber::normalize((string) env('ADMIN_PHONE', '+967700000001')) ?? '+967700000001';
+            if (User::withTrashed()->where('phone', $adminPhone)->exists()) {
+                $suffix = 1;
+                do {
+                    $adminPhone = '+96770000' . str_pad((string) (++$suffix), 4, '0', STR_PAD_LEFT);
+                } while (User::withTrashed()->where('phone', $adminPhone)->exists());
+            }
             $user = User::withTrashed()->firstOrCreate(
                 ['email' => $adminEmail],
                 [
                     'full_name' => 'Platform Admin',
                     'password' => Hash::make($adminPassword),
+                    'phone' => $adminPhone,
                     'role' => 'admin',
                     'is_deleted' => false,
                 ]
             );
         }
 
-        if (!$user || $user->trashed() || !Hash::check($password, $user->password)) {
-            return response()->json(['detail' => 'Invalid email or password'], 401);
+        if (!$user || !Hash::check($password, $user->password)) {
+            return response()->json(['detail' => 'Invalid credentials'], 401);
         }
-        if ($user->is_deleted) {
-            return response()->json(['detail' => 'Account disabled'], 403);
+        if ($user->trashed() || $user->is_deleted) {
+            return response()->json([
+                'detail' => 'Account suspended or disabled',
+                'account_status' => 'suspended',
+            ], 403);
         }
         // Only the configured admin identity can sign in with the admin role.
-        if ($user->role === 'admin' && $email !== $adminEmail) {
+        if ($user->role === 'admin' && strtolower((string) $user->email) !== $adminEmail) {
             return response()->json(['detail' => 'Forbidden'], 403);
         }
 
-        return DB::transaction(function () use ($user, $email) {
+        return DB::transaction(function () use ($user) {
             $account = User::lockForUpdate()->find($user->id);
-            if (!$account || $account->role !== $user->role || strtolower($account->email) !== $email
-                || $account->password !== $user->password) {
-                return response()->json(['detail' => 'Invalid email or password'], 401);
+            if (!$account || $account->role !== $user->role || $account->password !== $user->password) {
+                return response()->json(['detail' => 'Invalid credentials'], 401);
             }
             if ($account->is_deleted) {
-                return response()->json(['detail' => 'Account disabled'], 403);
+                return response()->json([
+                    'detail' => 'Account suspended or disabled',
+                    'account_status' => 'suspended',
+                ], 403);
             }
+
             if ($account->role === 'beneficiary' && $account->beneficiary?->blocksAccess()) {
                 $registration = $account->beneficiary->registration();
                 $registration['role'] = 'beneficiary';
 
                 return response()->json([
                     'detail' => match ($registration['review_status']) {
-                        Beneficiary::PENDING => 'Your beneficiary application is awaiting approval.',
-                        Beneficiary::REJECTED => 'Correct and resubmit your beneficiary application.',
+                        Beneficiary::PENDING => 'Your beneficiary application is awaiting administrative approval.',
+                        Beneficiary::REJECTED => 'Your beneficiary application was rejected. Correct and resubmit it.',
                         default => 'Complete your beneficiary registration before signing in.',
                     },
                     'registration' => $registration,
                 ], 403, ['Cache-Control' => 'private, no-store']);
             }
+
+            if ($account->role === 'volunteer' && $account->volunteer?->blocksAccess()) {
+                $registration = $account->volunteer->registration();
+
+                return response()->json([
+                    'detail' => match ($registration['review_status']) {
+                        Volunteer::PENDING => 'Your volunteer application is awaiting administrative approval.',
+                        Volunteer::REJECTED => 'Your volunteer application was rejected. Correct and resubmit it.',
+                        default => 'Complete your volunteer registration before signing in.',
+                    },
+                    'registration' => $registration,
+                ], 403, ['Cache-Control' => 'private, no-store']);
+            }
+
             if ($account->role === 'restaurant') {
                 $organization = $account->donorOrganization()->first();
                 if (!$organization?->canDonate()) {
                     $registration = DonorOrganization::registration($organization);
+                    $registration['role'] = 'restaurant';
                     $detail = match ($registration['review_status']) {
                         DonorOrganization::PENDING => 'Your registration is awaiting administrative approval.',
                         DonorOrganization::REJECTED => 'Your registration was rejected. Correct it and resubmit for review.',
-                        DonorOrganization::APPROVED => 'Your donor account has been deactivated.',
+                        DonorOrganization::APPROVED => 'Your donor account has been suspended.',
                         default => 'Complete your donor registration before signing in.',
                     };
-                    return response()->json(['detail' => $detail, 'registration' => $registration], 403,
-                        ['Cache-Control' => 'private, no-store']);
-                }
 
+                    return response()->json(
+                        ['detail' => $detail, 'registration' => $registration],
+                        403,
+                        ['Cache-Control' => 'private, no-store']
+                    );
+                }
             }
 
             return $this->authenticated($account);
@@ -148,6 +203,7 @@ class AuthController extends Controller
     private function authenticated(User $user)
     {
         $token = $user->createToken($user->isAdmin() ? 'admin-token' : 'api-token')->plainTextToken;
+
         return response()->json([
             'user' => new UserResource($user),
             'token' => $token,
@@ -157,6 +213,7 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         $request->user()?->currentAccessToken()?->delete();
+
         return response()->json(['ok' => true]);
     }
 

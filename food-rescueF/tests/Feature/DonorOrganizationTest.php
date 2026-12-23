@@ -39,8 +39,10 @@ class DonorOrganizationTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->temporaryUploads as $file) {
-            fclose($file);
+        foreach ($this->temporaryUploads as $path) {
+            if (is_string($path) && file_exists($path)) {
+                @unlink($path);
+            }
         }
         if (isset($this->storageRoot)) {
             (new Filesystem)->deleteDirectory($this->storageRoot);
@@ -283,7 +285,7 @@ class DonorOrganizationTest extends TestCase
         $email = 'reviewed-donor@example.test';
         $password = 'registration-secret';
         $signedUp = $this->requested('POST', '/auth/register', [
-            'name' => 'Account name', 'email' => $email, 'role' => 'restaurant',
+            'name' => 'Account name', 'email' => $email, 'phone' => '+967790001122', 'role' => 'restaurant',
             'password' => $password, 'password_confirmation' => $password,
         ] + $this->policyConsent())->assertCreated();
         $signedUp->assertJsonMissingPath('token')->assertJsonMissingPath('user')->assertJsonPath('registration.review_status', 'incomplete');
@@ -535,11 +537,9 @@ class DonorOrganizationTest extends TestCase
 
     private function file(string $name, string $contents): UploadedFile
     {
-        // Use real bytes and Symfony's MIME detection rather than the upload fake's extension-based MIME type.
-        $file = tmpfile();
-        fwrite($file, $contents);
-        $this->temporaryUploads[] = $file;
+        // Sniff the actual file bytes via finfo so disguised MIME types are still caught on Windows and Linux.
+        $mime = (new \finfo(\FILEINFO_MIME_TYPE))->buffer($contents) ?: 'application/octet-stream';
 
-        return new UploadedFile(stream_get_meta_data($file)['uri'], $name, null, UPLOAD_ERR_OK, true);
+        return UploadedFile::fake()->createWithContent($name, $contents)->mimeType($mime);
     }
 }

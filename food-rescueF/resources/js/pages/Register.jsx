@@ -68,7 +68,12 @@ export default function Register() {
       const u = await register({ ...form, privacy_policy_accepted: form.terms_accepted, policy_version: policyVersion });
       clearRegisterDraft();
       if (!u) {
-        navigate(form.role === "beneficiary" ? "/beneficiary/registration" : "/donor/registration", { replace: true });
+        const nextRoute = form.role === "beneficiary"
+          ? "/beneficiary/registration"
+          : form.role === "volunteer"
+            ? "/volunteer/registration"
+            : "/donor/registration";
+        navigate(nextRoute, { replace: true });
         return;
       }
       toast.success(`Welcome, ${u.name}`);
@@ -134,9 +139,17 @@ export default function Register() {
               data-testid="register-name"
             />
           </Field>
-          <Field label={t("email")}>
+          <Field label={t("phone_required")}>
             <input
-              type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+              type="tel" required dir="ltr" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              placeholder="+9677..."
+              className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
+              data-testid="register-phone"
+            />
+          </Field>
+          <Field label={t("email_optional")}>
+            <input
+              type="email" dir="ltr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
               className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
               data-testid="register-email"
             />
@@ -153,13 +166,6 @@ export default function Register() {
               type="password" required minLength={6} value={form.password_confirmation} onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
               className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
               data-testid="register-password-confirmation"
-            />
-          </Field>
-          <Field label={t("phone")}>
-            <input
-              value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
-              data-testid="register-phone"
             />
           </Field>
 

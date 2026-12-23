@@ -18,9 +18,9 @@ use Throwable;
 class BeneficiaryRegistrationService
 {
     public const DISK = 'beneficiary_documents';
-    public const DOCUMENTS = ['identity_front', 'identity_back', 'registration_document'];
+    public const DOCUMENTS = ['identity_front', 'identity_back', 'registration_document', 'official_letter'];
     public const PROFILE_FIELDS = [
-        'beneficiary_type', 'full_name', 'phone_number', 'address', 'family_members_count',
+        'beneficiary_type', 'full_name', 'phone_number', 'address', 'latitude', 'longitude', 'family_members_count',
         'org_name', 'license_number', 'contact_person', 'email', 'people_served',
     ];
 
@@ -35,7 +35,7 @@ class BeneficiaryRegistrationService
             return DB::transaction(function () use ($applicant, $data, &$newPaths) {
                 $user = User::where('role', 'beneficiary')->lockForUpdate()->findOrFail($applicant->id);
                 abort_if($user->is_deleted, 403);
-                abort_if($user->email !== $applicant->email || $user->password !== $applicant->password, 401);
+                abort_if($user->password !== $applicant->password, 401);
 
                 $profile = $user->beneficiary()->firstOrNew();
                 abort_if(!$profile->canSubmit() || (int) $data['version'] !== ($profile->workflow_version ?? 0),
@@ -43,8 +43,9 @@ class BeneficiaryRegistrationService
                 abort_if($profile->beneficiary_type && $profile->beneficiary_type !== $data['beneficiary_type'],
                     422, 'The existing beneficiary type cannot be changed through registration.');
 
-                $required = $this->documentKeys($data['beneficiary_type']);
-                $uploads = Arr::only($data, $required);
+                $required = $this->requiredDocumentKeys($data['beneficiary_type']);
+                $allAllowed = $this->documentKeys($data['beneficiary_type']);
+                $uploads = Arr::only($data, $allAllowed);
                 $available = $this->privateDocuments->available(self::DISK, $profile, $required);
                 $errors = [];
                 foreach ($available as $document => $exists) {
@@ -78,11 +79,12 @@ class BeneficiaryRegistrationService
                     'reviewed_by' => null,
                 ])->save();
 
-                if ($profile->beneficiary_type === Beneficiary::INDIVIDUAL) {
-                    $user->update(['full_name' => $profile->full_name, 'phone' => $profile->phone_number]);
-                } else {
-                    $user->tokens()->delete();
+                $updates = ['address' => $profile->address ?: $user->address];
+                if ($profile->beneficiary_type === Beneficiary::INDIVIDUAL && $profile->full_name) {
+                    $updates['full_name'] = $profile->full_name;
                 }
+                $user->update($updates);
+                $user->tokens()->delete();
 
                 return $profile;
             });
@@ -95,31 +97,34 @@ class BeneficiaryRegistrationService
         }
     }
 
-    public function review(int $id, int $version, bool $approve, ?string $reason, User $admin): Beneficiary
+    public function review(int $id, int $version, bool $approve, ?string $reason, User $admin, ?string $priorityLevel = null): Beneficiary
     {
-        return DB::transaction(function () use ($id, $version, $approve, $reason, $admin) {
+        return DB::transaction(function () use ($id, $version, $approve, $reason, $admin, $priorityLevel) {
             $user = User::where('role', 'beneficiary')->lockForUpdate()->findOrFail($id);
             abort_if($user->is_deleted, 409, 'This account is suspended.');
             $profile = $user->beneficiary()->firstOrFail();
             abort_unless($profile->review_status === Beneficiary::PENDING && $profile->workflow_version === $version,
                 409, 'Only the current pending application can be reviewed.');
 
-            if ($approve && in_array(false, $this->documents($profile), true)) {
+            $required = $this->requiredDocumentKeys($profile->beneficiary_type);
+            if ($approve && in_array(false, $this->privateDocuments->available(self::DISK, $profile, $required), true)) {
                 throw ValidationException::withMessages(['documents' => 'All required documents must be available.']);
             }
 
-            $profile->forceFill([
+            $fill = [
                 'review_status' => $approve ? Beneficiary::APPROVED : Beneficiary::REJECTED,
                 'is_verified' => $approve,
                 'status_reason' => $approve ? null : $reason,
                 'workflow_version' => $version + 1,
                 'reviewed_at' => now(),
                 'reviewed_by' => $admin->id,
-            ])->save();
-
-            if (in_array($profile->beneficiary_type, Beneficiary::INSTITUTIONS, true)) {
-                $user->tokens()->delete();
+            ];
+            if ($priorityLevel !== null) {
+                $fill['priority_level'] = $priorityLevel;
             }
+            $profile->forceFill($fill)->save();
+
+            $user->tokens()->delete();
             $user->notify(new BeneficiaryReviewNotification($approve));
 
             return $profile;
@@ -136,6 +141,13 @@ class BeneficiaryRegistrationService
         abort_unless($profile && in_array($document, $this->documentKeys($profile->beneficiary_type), true), 404);
 
         return $this->privateDocuments->download(self::DISK, $profile, $document);
+    }
+
+    private function requiredDocumentKeys(string|null $type): array
+    {
+        return in_array($type, Beneficiary::INSTITUTIONS, true)
+            ? ['identity_front', 'identity_back', 'registration_document']
+            : ['identity_front', 'identity_back'];
     }
 
     private function documentKeys(string|null $type): array

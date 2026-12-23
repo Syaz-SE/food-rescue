@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Beneficiary;
 use App\Models\User;
 use App\Services\BeneficiaryRegistrationService;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -15,8 +16,13 @@ class BeneficiaryRegistrationController extends Controller
 {
     public function access(Request $request, BeneficiaryRegistrationService $service)
     {
-        $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
-        $user = $this->applicant($request, $credentials['email'], $credentials['password']);
+        $credentials = $request->validate([
+            'identifier' => ['required_without:email', 'nullable', 'string'],
+            'email' => ['required_without:identifier', 'nullable', 'string'],
+            'password' => ['required', 'string'],
+        ]);
+        $identifier = $credentials['identifier'] ?? $credentials['email'];
+        $user = $this->applicant($request, $identifier, $credentials['password']);
         $profile = $user->beneficiary()->firstOrNew();
         $registration = $profile->registration();
         $details = $registration['can_submit'] ? $profile->only(BeneficiaryRegistrationService::PROFILE_FIELDS) : null;
@@ -35,18 +41,27 @@ class BeneficiaryRegistrationController extends Controller
     public function submit(Request $request, BeneficiaryRegistrationService $service)
     {
         abort_if($request->query->count(), 422, 'Use the request body for registration credentials.');
-        $credentials = $request->validate(['account_email' => ['required', 'email'], 'password' => ['required', 'string']]);
-        $user = $this->applicant($request, $credentials['account_email'], $credentials['password']);
+        $credentials = $request->validate([
+            'identifier' => ['required_without:account_email', 'nullable', 'string'],
+            'account_email' => ['required_without:identifier', 'nullable', 'string'],
+            'password' => ['required', 'string'],
+        ]);
+        $identifier = $credentials['identifier'] ?? $credentials['account_email'];
+        $user = $this->applicant($request, $identifier, $credentials['password']);
         $association = in_array($request->input('beneficiary_type'), Beneficiary::INSTITUTIONS, true);
         $identity = ['sometimes', 'bail', 'required', 'file', 'mimetypes:image/jpeg,image/png',
             'extensions:jpg,jpeg,png', 'dimensions:min_width=1,min_height=1', 'max:3072'];
+        $orgDoc = ['sometimes', 'bail', 'required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png',
+            'extensions:pdf,jpg,jpeg,png', 'max:5120'];
 
         $rules = [
             'beneficiary_type' => ['required', Rule::in(Beneficiary::TYPES)],
             'version' => ['required', 'integer', 'min:0'],
-            'phone_number' => ['required', 'string', 'regex:/\A\+?[0-9]{7,15}\z/'],
+            'phone_number' => ['required', 'string', 'regex:' . PhoneNumber::REGEX],
             'national_id' => ['required', 'string', 'regex:/\A[0-9]{6,20}\z/'],
             'address' => ['required', 'string', 'max:500'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90', 'decimal:0,6'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180', 'decimal:0,6'],
             'identity_front' => $identity,
             'identity_back' => $identity,
         ] + ($association ? [
@@ -55,14 +70,15 @@ class BeneficiaryRegistrationController extends Controller
             'contact_person' => ['required', 'string', 'max:255', 'regex:/\pL/u'],
             'email' => ['nullable', 'email', 'max:255'],
             'people_served' => ['nullable', 'integer', 'between:1,2147483647'],
-            'registration_document' => ['sometimes', 'bail', 'required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png',
+            'registration_document' => $orgDoc,
+            'official_letter' => ['sometimes', 'bail', 'nullable', 'file', 'mimetypes:application/pdf,image/jpeg,image/png',
                 'extensions:pdf,jpg,jpeg,png', 'max:5120'],
         ] : [
             'full_name' => ['required', 'string', 'max:255', 'regex:/\pL/u'],
             'family_members_count' => ['required', 'integer', 'between:1,65535'],
         ]);
 
-        if (array_diff(array_keys($request->all()), [...array_keys($rules), ...array_keys($credentials)])) {
+        if (array_diff(array_keys($request->all()), [...array_keys($rules), 'identifier', 'account_email', 'password'])) {
             throw ValidationException::withMessages(['profile' => 'The application contains unsupported fields.']);
         }
 
@@ -72,10 +88,21 @@ class BeneficiaryRegistrationController extends Controller
         return response()->json(['registration' => $profile->registration()], 201, ['Cache-Control' => 'private, no-store']);
     }
 
-    private function applicant(Request $request, string $email, string $password): User
+    private function applicant(Request $request, string $identifier, string $password): User
     {
         abort_if($request->query->count(), 422, 'Use the request body for registration credentials.');
-        $user = User::where('role', 'beneficiary')->where('email', strtolower($email))->first();
+        $trimmed = trim($identifier);
+        $lower = strtolower($trimmed);
+        $phone = PhoneNumber::normalize($trimmed);
+
+        $user = User::where('role', 'beneficiary')
+            ->where(function ($q) use ($lower, $phone) {
+                $q->where('email', $lower);
+                if ($phone !== null) {
+                    $q->orWhere('phone', $phone);
+                }
+            })
+            ->first();
         abort_unless($user && Hash::check($password, $user->password), 401, 'Invalid credentials.');
         abort_if($user->is_deleted, 403, 'Account disabled.');
 

@@ -9,6 +9,7 @@ use App\Models\Beneficiary;
 use App\Models\Food;
 use App\Models\FoodCategory;
 use App\Models\FoodRequest;
+use App\Services\FoodAllocations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -72,11 +73,40 @@ class AdminFoodMonitoringController extends Controller
         ])->header('Cache-Control', 'private, no-store');
     }
 
+    public function cancelFood(Request $request, int $id, FoodAllocations $allocations)
+    {
+        $data = $request->validate([
+            'scope' => ['required', Rule::in(['all', 'available_only'])],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $result = DB::transaction(function () use ($id, $data, $request, $allocations) {
+            $food = Food::with(['restaurant', 'requests.beneficiary', 'requests.deliveries.volunteer'])
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            return $allocations->adminCancel($food, $data['scope'], $data['reason'], $request->user());
+        });
+
+        return response()->json([
+            'food' => $this->foodRow($result['food']->load($this->foodRelations()), $request),
+            'scope' => $result['scope'],
+            'notified_count' => $result['notified_count'],
+        ]);
+    }
+
     public function requests(Request $request)
     {
         $filters = $this->filters($request, [
-            'status' => ['nullable', Rule::in(FoodRequest::STATUSES)],
+            'status' => ['nullable', Rule::in([
+                ...FoodRequest::STATUSES,
+                'assigned_for_delivery',
+                'collected_from_donor',
+                'in_delivery',
+                'delivered_to_beneficiary',
+            ])],
             'beneficiary_type' => ['nullable', Rule::in(Beneficiary::TYPES)],
+            'type' => ['nullable', Rule::in(['pickup', 'delivery'])],
         ]);
         $query = FoodRequest::with($this->requestRelations());
         if (($search = $filters['search'] ?? '') !== '') {
@@ -88,10 +118,21 @@ class AdminFoodMonitoringController extends Controller
                     ->orWhereHas('beneficiary', fn (Builder $profile) => $profile->whereRaw("LOWER(org_name) LIKE ? ESCAPE '!'", [$term]))))
                 ->orWhereHas('food', fn (Builder $food) => $food->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term])));
         }
-        foreach (['beneficiary_type', 'status'] as $filter) {
-            if (isset($filters[$filter])) {
-                $query->where($filter, $filters[$filter]);
-            }
+        if (isset($filters['beneficiary_type'])) {
+            $query->where('beneficiary_type', $filters['beneficiary_type']);
+        }
+        if (isset($filters['type'])) {
+            $query->where('type', $filters['type']);
+        }
+        if (isset($filters['status'])) {
+            match ($filters['status']) {
+                'assigned_for_delivery' => $query->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['awaiting_acceptance', 'on_the_way'])),
+                'collected_from_donor' => $query->whereHas('delivery', fn (Builder $d) => $d->where('status', 'picked_up')),
+                'in_delivery' => $query->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['in_delivery', 'on_the_way'])),
+                'delivered_to_beneficiary' => $query->where(fn (Builder $q) => $q->where('status', 'completed')
+                    ->orWhereHas('delivery', fn (Builder $d) => $d->where('status', 'delivered'))),
+                default => $query->where('status', $filters['status']),
+            };
         }
         if (isset($filters['category_id'])) {
             $query->whereHas('food', fn (Builder $food) => $food->where('category_id', $filters['category_id']));

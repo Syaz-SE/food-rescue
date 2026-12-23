@@ -50,7 +50,7 @@ class BeneficiaryRegistrationTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('profile');
 
         $this->submit($user, $individual + $this->beneficiaryIdentityImages())->assertCreated()->assertJsonMissingPath('token')
-            ->assertJsonPath('registration.review_status', Beneficiary::PENDING)->assertJsonPath('registration.is_active', true);
+            ->assertJsonPath('registration.review_status', Beneficiary::PENDING)->assertJsonPath('registration.is_active', false);
         $this->submit($user, $individual + $this->beneficiaryIdentityImages())->assertConflict();
         $profile = $user->beneficiary()->firstOrFail();
         $this->assertSame('1234567890', $profile->national_id);
@@ -61,11 +61,10 @@ class BeneficiaryRegistrationTest extends TestCase
         $this->assertDatabaseCount('beneficiaries', 1);
         Storage::disk(BeneficiaryRegistrationService::DISK)->assertExists([$profile->identity_front_path, $profile->identity_back_path]);
 
-        $token = $this->login($user->email, 'application-password')->assertOk()->json('token');
-        $this->requested('GET', '/requests/mine', [], $token)->assertOk();
+        $this->login($user->email, 'application-password')->assertForbidden()->assertJsonPath('registration.review_status', Beneficiary::PENDING);
         $admin = $this->admin();
         $url = '/admin/beneficiaries/'.$user->id;
-        $this->requested('GET', '/admin/beneficiaries?type=individual&status=active&review_status=pending&search=222333', [], $admin)
+        $this->requested('GET', '/admin/beneficiaries?type=individual&status=inactive&review_status=pending&search=222333', [], $admin)
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Samira Saleh')
             ->assertJsonMissingPath('data.0.national_id')->assertJsonMissingPath('data.0.documents');
         $this->requested('GET', $url, [], $admin)->assertOk()->assertJsonPath('profile.full_name', 'Samira Saleh')
@@ -76,13 +75,15 @@ class BeneficiaryRegistrationTest extends TestCase
         $this->requested('GET', '/admin/users/'.$user->id, [], $admin)->assertOk()->assertJsonMissingPath('profile.national_id');
         foreach (['identity_front', 'identity_back'] as $document) {
             $this->requested('GET', $url.'/documents/'.$document)->assertUnauthorized();
-            $this->requested('GET', $url.'/documents/'.$document, [], $token)->assertForbidden();
             $download = $this->requested('GET', $url.'/documents/'.$document, [], $admin)->assertOk()
                 ->assertHeader('content-type', 'image/png')->assertHeader('x-content-type-options', 'nosniff');
             $this->assertNotEmpty($download->streamedContent());
         }
         $this->requested('PATCH', $url.'/review', ['decision' => 'approve', 'version' => 1], $admin)
             ->assertOk()->assertJsonPath('profile.is_verified', true)->assertJsonPath('profile.reviewed_by', User::where('role', 'admin')->value('id'));
+        $token = $this->login($user->email, 'application-password')->assertOk()->json('token');
+        $this->requested('GET', '/requests/mine', [], $token)->assertOk();
+        $this->requested('GET', $url.'/documents/identity_front', [], $token)->assertForbidden();
     }
 
     public function test_association_requires_documents_and_approval_and_can_correct_a_rejected_application(): void
@@ -190,8 +191,11 @@ class BeneficiaryRegistrationTest extends TestCase
 
     private function registerBeneficiary(string $email): User
     {
+        static $seq = 8000;
+        $seq++;
+
         $this->requested('POST', '/auth/register', [
-            'name' => 'Initial name', 'email' => $email, 'role' => 'beneficiary',
+            'name' => 'Initial name', 'email' => $email, 'phone' => '+96778000' . $seq, 'role' => 'beneficiary',
             'password' => 'application-password', 'password_confirmation' => 'application-password',
         ] + $this->policyConsent())->assertCreated()->assertJsonMissingPath('token');
 

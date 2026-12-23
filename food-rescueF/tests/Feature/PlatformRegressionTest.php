@@ -44,7 +44,10 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/requests/restaurant', [], $donorToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $this->requested('PATCH', '/requests/'.$requestId.'/accept', [], $donorToken)
             ->assertOk()->assertJsonPath('status', 'accepted');
-        $this->requested('GET', '/food/'.$foodId)->assertOk()->assertJsonPath('status', 'reserved')
+        // Unauthenticated public callers must not access reserved donations (Priority 4).
+        $this->requested('GET', '/food/'.$foodId)->assertNotFound();
+        // Authenticated participants can inspect the reserved donation.
+        $this->requested('GET', '/food/'.$foodId, [], $beneficiaryToken)->assertOk()->assertJsonPath('status', 'reserved')
             ->assertJsonPath('remaining_quantity', '0.000');
         $this->requested('GET', '/deliveries/available', [], $volunteerToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $deliveryId = $this->requested('POST', '/deliveries/'.$requestId.'/accept', [], $volunteerToken)
@@ -77,7 +80,10 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/admin/foods', [], $adminToken)->assertOk()->assertJsonFragment([
             'id' => $foodId, 'status' => 'completed', 'original_quantity' => '5.000', 'remaining_quantity' => '0.000',
         ]);
-        $this->requested('GET', '/admin/requests', [], $adminToken)->assertOk()->assertJsonPath('0.id', $requestId);
+        $this->requested('GET', '/admin/requests', [], $adminToken)->assertOk()
+            ->assertJsonCount(2)
+            ->assertJsonFragment(['id' => $requestId, 'status' => 'completed'])
+            ->assertJsonFragment(['id' => $pickup, 'status' => 'rejected']);
         $this->requested('GET', '/admin/deliveries', [], $adminToken)->assertOk()->assertJsonPath('0.id', $deliveryId);
         $this->requested('GET', '/admin/analytics', [], $adminToken)->assertOk()->assertJsonCount(7);
         $this->requested('GET', '/admin/users', [], $adminToken)->assertOk()->assertJsonCount(3);
@@ -92,6 +98,8 @@ class PlatformRegressionTest extends TestCase
         $token = $this->registerRole('beneficiary');
         $otherToken = $this->registerRole('volunteer');
 
+        // Clear prior account-approval notification before publishing new terms version.
+        $this->requested('POST', '/notifications/read-all', [], $token)->assertOk();
         $this->requested('POST', '/admin/terms/publish', [
             'version' => 'new-version', 'requires_acceptance' => true,
         ], $adminToken)->assertCreated()->assertJsonPath('notified_count', 2);
@@ -106,8 +114,9 @@ class PlatformRegressionTest extends TestCase
             'password_confirmation' => 'changed-secret',
         ], $token)->assertNoContent();
 
-        $notification = $this->requested('GET', '/notifications', [], $token)->assertOk()
-            ->assertJsonPath('unread_count', 1)->json('notifications.0.id');
+        $notifPayload = $this->requested('GET', '/notifications', [], $token)->assertOk()
+            ->assertJsonPath('unread_count', 1)->json('notifications');
+        $notification = collect($notifPayload)->firstWhere('read_at', null)['id'];
         $this->requested('PATCH', '/notifications/'.$notification.'/read', [], $otherToken)->assertNotFound();
         $this->requested('PATCH', '/notifications/'.$notification.'/read', [], $token)->assertOk();
         $this->requested('GET', '/notifications', [], $token)->assertOk()->assertJsonPath('unread_count', 0);
@@ -130,30 +139,64 @@ class PlatformRegressionTest extends TestCase
 
     private function registerRole(string $role): string
     {
+        $adminToken = $this->login('admin@example.test', 'initial-admin-secret')->assertOk()->json('token');
         $registration = $this->registration($role);
         $response = $this->requested('POST', '/auth/register', $registration)->assertCreated();
+        $response->assertJsonMissingPath('token');
+        $user = User::where('email', strtolower($registration['email']))->firstOrFail();
+
         if ($role === 'beneficiary') {
-            $response->assertJsonMissingPath('token');
             $this->isolateBeneficiaryDocuments();
-            $this->requested('POST', '/beneficiary/registration', [
+            $submitted = $this->requested('POST', '/beneficiary/registration', [
                 'account_email' => $registration['email'], 'password' => $registration['password'],
                 'version' => 0, 'beneficiary_type' => 'individual', 'full_name' => 'Beneficiary',
-                'address' => 'Main Road', 'phone_number' => '0551234567', 'family_members_count' => 4,
+                'address' => 'Main Road', 'phone_number' => $registration['phone'], 'family_members_count' => 4,
                 'national_id' => '1234567890',
             ] + $this->beneficiaryIdentityImages())->assertCreated();
 
+            $this->requested('PATCH', '/admin/beneficiaries/'.$user->id.'/review', [
+                'decision' => 'approve', 'version' => $submitted->json('registration.version'),
+            ], $adminToken)->assertOk();
+
             return $this->login($registration['email'], $registration['password'])->assertOk()->json('token');
         }
-        $response->assertJsonPath('user.role', $role);
-        $this->login(strtolower($registration['email']), $registration['password'])->assertOk();
 
-        return $response->json('token');
+        if ($role === 'volunteer') {
+            $root = sys_get_temp_dir().DIRECTORY_SEPARATOR.'volunteer-documents-'.bin2hex(random_bytes(8));
+            mkdir($root, 0700, true);
+            \Illuminate\Support\Facades\Storage::set(
+                \App\Services\VolunteerRegistrationService::DISK,
+                \Illuminate\Support\Facades\Storage::build(array_replace(
+                    config('filesystems.disks.'.\App\Services\VolunteerRegistrationService::DISK),
+                    ['root' => $root]
+                ))
+            );
+            $this->beforeApplicationDestroyed(fn () => (new \Illuminate\Filesystem\Filesystem)->deleteDirectory($root));
+
+            $submitted = $this->requested('POST', '/volunteer/registration', [
+                'identifier' => $registration['phone'], 'password' => $registration['password'],
+                'version' => 0, 'full_name' => 'Volunteer Driver', 'national_id' => '9876543210',
+                'phone_number' => $registration['phone'], 'address' => 'Volunteer St',
+            ] + $this->beneficiaryIdentityImages())->assertCreated();
+
+            $this->requested('PATCH', '/admin/volunteers/'.$user->id.'/review', [
+                'decision' => 'approve', 'version' => $submitted->json('registration.version'),
+            ], $adminToken)->assertOk();
+
+            return $this->login($registration['phone'], $registration['password'])->assertOk()->json('token');
+        }
+
+        return $this->login(strtolower($registration['email']), $registration['password'])->assertOk()->json('token');
     }
 
     private function registration(string $role): array
     {
+        static $seq = 9000;
+        $seq++;
+
         return [
-            'name' => ucfirst($role), 'email' => strtoupper($role).'@registration.example.test', 'role' => $role,
+            'name' => ucfirst($role), 'email' => strtoupper($role).'@registration.example.test',
+            'phone' => '+96779000'.$seq, 'role' => $role,
             'password' => 'registration-secret', 'password_confirmation' => 'registration-secret',
         ] + $this->policyConsent();
     }

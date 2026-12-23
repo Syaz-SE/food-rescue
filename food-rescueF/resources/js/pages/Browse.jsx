@@ -9,13 +9,23 @@ import { api } from "../lib/api";
 export default function Browse() {
   const { t, lang } = useLang();
   const [items, setItems] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [q, setQ] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [expiration, setExpiration] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const load = async (query = "") => {
+  const load = async (overrides = {}) => {
     setLoading(true);
     try {
-      const { data } = await api.get("/food", { params: query ? { q: query } : {} });
+      const nextQ = overrides.q !== undefined ? overrides.q : q;
+      const nextCat = overrides.categoryId !== undefined ? overrides.categoryId : categoryId;
+      const nextExp = overrides.expiration !== undefined ? overrides.expiration : expiration;
+      const params = {};
+      if (nextQ) params.q = nextQ;
+      if (nextCat) params.category_id = nextCat;
+      if (nextExp) params.expiration = nextExp;
+      const { data } = await api.get("/food", { params });
       setItems(data);
     } finally {
       setLoading(false);
@@ -23,6 +33,9 @@ export default function Browse() {
   };
 
   useEffect(() => {
+    api.get("/food/categories")
+      .then(({ data }) => setCategories(Array.isArray(data) ? data : (data?.categories || [])))
+      .catch(() => {});
     load();
   }, []);
 
@@ -34,17 +47,42 @@ export default function Browse() {
           <p className="text-gray-500 mt-1">{t("hero_sub")}</p>
         </div>
         <form
-          onSubmit={(e) => { e.preventDefault(); load(q); }}
-          className="relative"
+          onSubmit={(e) => { e.preventDefault(); load(); }}
+          className="flex flex-wrap items-center gap-3"
         >
-          <Search size={18} className="absolute top-1/2 -translate-y-1/2 start-4 text-gray-400" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t("search_placeholder")}
-            className="ps-11 pe-4 py-3 rounded-xl border border-gray-200 bg-white w-72 focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
-            data-testid="browse-search"
-          />
+          <div className="relative">
+            <Search size={18} className="absolute top-1/2 -translate-y-1/2 start-4 text-gray-400" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t("search_placeholder")}
+              className="ps-11 pe-4 py-3 rounded-xl border border-gray-200 bg-white w-64 focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
+              data-testid="browse-search"
+            />
+          </div>
+          <select
+            value={categoryId}
+            onChange={(e) => { setCategoryId(e.target.value); load({ categoryId: e.target.value }); }}
+            className="px-3 py-3 rounded-xl border border-gray-200 bg-white text-sm"
+            data-testid="browse-category"
+          >
+            <option value="">{t("donation_all_categories")}</option>
+            {categories.map((c) => (
+              <option key={c.category_id} value={c.category_id}>
+                {lang === "ar" ? c.category_name_ar : c.category_name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={expiration}
+            onChange={(e) => { setExpiration(e.target.value); load({ expiration: e.target.value }); }}
+            className="px-3 py-3 rounded-xl border border-gray-200 bg-white text-sm"
+            data-testid="browse-expiration"
+          >
+            <option value="">{t("donor_all_expirations")}</option>
+            <option value="valid">{t("expiration_valid")}</option>
+            <option value="near_expiration">{t("expiration_near_expiration")}</option>
+          </select>
         </form>
       </div>
 

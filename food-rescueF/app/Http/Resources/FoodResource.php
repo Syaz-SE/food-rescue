@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\DonationQuantity;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class FoodResource extends JsonResource
@@ -9,6 +10,10 @@ class FoodResource extends JsonResource
     public function toArray($request): array
     {
         $at = $request->attributes->get('monitoring_time') ?? now();
+        $mealEquivalent = $this->meal_equivalent !== null
+            ? (float) $this->meal_equivalent
+            : DonationQuantity::mealEquivalent($this->original_quantity !== null ? (float) $this->original_quantity : null, $this->unit);
+
         return [
             'id' => $this->id,
             'title' => $this->title,
@@ -17,7 +22,10 @@ class FoodResource extends JsonResource
             'original_quantity' => $this->original_quantity,
             'remaining_quantity' => $this->remaining_quantity,
             'reserved_quantity' => $this->reserved_quantity,
+            'collected_quantity' => $this->collected_quantity,
             'received_quantity' => $this->received_quantity,
+            'delivered_quantity' => $this->received_quantity,
+            'meal_equivalent' => $mealEquivalent,
             'unit' => $this->unit,
             'category_id' => $this->category_id,
             'category' => $this->whenLoaded('category', fn () => $this->category?->only(['category_id', 'category_name', 'category_name_ar'])),
@@ -30,6 +38,8 @@ class FoodResource extends JsonResource
             'status' => $this->resource->currentStatus($at),
             'expiration_condition' => $this->resource->expirationCondition($at),
             'seconds_until_expiry' => $this->expiry_datetime === null ? null : $this->expiry_datetime->getTimestamp() - $at->getTimestamp(),
+            'cancellation_reason' => $this->cancellation_reason,
+            'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'can_edit' => $this->when(isset($this->completed_requests_count), fn () => $this->resource->isEditable()),
             'can_cancel' => $this->when(isset($this->active_picked_up_count), fn () => $this->resource->isCancellable()),
             'requests_count' => $this->when(isset($this->requests_count), fn () => (int) $this->requests_count),

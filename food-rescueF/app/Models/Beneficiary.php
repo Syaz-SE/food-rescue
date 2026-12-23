@@ -22,7 +22,8 @@ class Beneficiary extends Model
 
     protected $fillable = [
         'org_name', 'beneficiary_type', 'family_members_count', 'priority_level',
-        'daily_limit', 'license_number', 'contact_person', 'phone_number', 'address', 'is_verified',
+        'daily_limit', 'license_number', 'contact_person', 'phone_number', 'address',
+        'latitude', 'longitude', 'is_verified',
     ];
 
     protected $casts = [
@@ -31,12 +32,14 @@ class Beneficiary extends Model
         'is_verified' => 'boolean',
         'national_id' => 'encrypted',
         'people_served' => 'integer',
+        'latitude' => 'decimal:6',
+        'longitude' => 'decimal:6',
         'workflow_version' => 'integer',
         'submitted_at' => 'datetime',
         'reviewed_at' => 'datetime',
     ];
 
-    protected $hidden = ['national_id', 'identity_front_path', 'identity_back_path', 'registration_document_path'];
+    protected $hidden = ['national_id', 'identity_front_path', 'identity_back_path', 'registration_document_path', 'official_letter_path'];
 
     public function reviewStatus(): string
     {
@@ -45,13 +48,14 @@ class Beneficiary extends Model
 
     public function blocksAccess(): bool
     {
-        return $this->review_status === self::INCOMPLETE
+        return in_array($this->review_status, [self::INCOMPLETE, self::PENDING, self::REJECTED], true)
             || (in_array($this->beneficiary_type, self::INSTITUTIONS, true) && $this->review_status !== self::APPROVED);
     }
 
     public function scopeBlocksAccess(Builder $query): Builder
     {
-        return $query->where(fn (Builder $status) => $status->where('review_status', self::INCOMPLETE)
+        return $query->where(fn (Builder $status) => $status
+            ->whereIn('review_status', [self::INCOMPLETE, self::PENDING, self::REJECTED])
             ->orWhere(fn (Builder $association) => $association->whereIn('beneficiary_type', self::INSTITUTIONS)
                 ->where(fn (Builder $review) => $review->whereNull('review_status')->orWhere('review_status', '!=', self::APPROVED))));
     }

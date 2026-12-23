@@ -17,20 +17,37 @@ use Illuminate\Validation\ValidationException;
 
 class FoodController extends Controller
 {
-    /** Public browse (available only by default). */
+    /** Public & beneficiary browse: unauthenticated users only see requestable (available + unexpired) donations. */
     public function index(Request $request)
     {
-        $query = Food::query()->with('restaurant');
-        $status = $request->query('status', 'available');
-        if ($status === 'available') {
-            $query->requestable(now());
-        } elseif (in_array($status, Food::STATUSES, true)) {
-            $query->currentStatus($status, now());
+        $at = now();
+        $user = $request->user('sanctum');
+        $query = Food::query()->with(['restaurant', 'category']);
+
+        if (!$user || $user->role === 'beneficiary') {
+            // Strictly restrict public & beneficiary browsing to requestable (available/open & unexpired) donations.
+            $query->requestable($at);
         } else {
-            return response()->json([]);
+            $status = $request->query('status', 'available');
+            if ($status === 'available') {
+                $query->requestable($at);
+            } elseif (in_array($status, Food::STATUSES, true)) {
+                $query->currentStatus($status, $at);
+            } else {
+                return response()->json([]);
+            }
         }
 
-        if ($q = $request->query('q')) {
+        if ($categoryId = $request->query('category_id')) {
+            $query->where('category_id', (int) $categoryId);
+        }
+        if ($expiration = $request->query('expiration')) {
+            if (in_array($expiration, ['valid', 'near_expiration'], true)) {
+                $query->expiration($expiration, $at);
+            }
+        }
+
+        if (($q = trim((string) $request->query('q', ''))) !== '') {
             $query->where(function ($w) use ($q) {
                 $w->where('title', 'like', "%$q%")
                   ->orWhere('description', 'like', "%$q%")
@@ -50,9 +67,9 @@ class FoodController extends Controller
                 'requests',
                 'requests as pending_requests_count' => fn ($q) => $q->where('status', 'pending'),
                 'requests as completed_requests_count' => fn ($q) => $q->where('status', 'completed'),
-                'requests as picked_up_deliveries_count' => fn ($q) => $q->whereHas('delivery', fn ($d) => $d->whereIn('status', ['picked_up', 'delivered'])),
+                'requests as picked_up_deliveries_count' => fn ($q) => $q->whereHas('delivery', fn ($d) => $d->whereIn('status', ['picked_up', 'in_delivery', 'delivered'])),
                 'requests as active_picked_up_count' => fn ($q) => $q->whereIn('status', ['pending', ...FoodRequest::RESERVED])
-                    ->whereHas('delivery', fn ($d) => $d->where('status', 'picked_up')),
+                    ->whereHas('delivery', fn ($d) => $d->whereIn('status', ['picked_up', 'in_delivery'])),
             ])
             ->where('user_id', $request->user()->id);
 
@@ -99,9 +116,24 @@ class FoodController extends Controller
         ]);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        $food = Food::with(['restaurant', 'category'])->where('status', '!=', 'cancelled')->findOrFail($id);
+        $at = now();
+        $user = $request->user('sanctum');
+        $food = Food::with(['restaurant', 'category'])->findOrFail($id);
+
+        $isRequestable = in_array($food->currentStatus($at), Food::OPEN, true)
+            && ($food->remaining_quantity === null || (float) $food->remaining_quantity > 0);
+
+        if (!$user) {
+            abort_unless($isRequestable, 404);
+        } elseif ($user->role !== 'admin') {
+            $isOwner = $user->role === 'restaurant' && $food->user_id === $user->id;
+            $hasRequest = $user->role === 'beneficiary' && $food->requests()->where('beneficiary_id', $user->id)->exists();
+            $hasDelivery = $user->role === 'volunteer' && $food->requests()->whereHas('delivery', fn ($d) => $d->where('volunteer_id', $user->id))->exists();
+            abort_unless($isRequestable || $isOwner || $hasRequest || $hasDelivery, 404);
+        }
+
         return new FoodResource($food);
     }
 
@@ -161,12 +193,18 @@ class FoodController extends Controller
         }
         abort_if($food->status === 'completed', 409, 'A fully received donation cannot be cancelled.');
         $active = $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED]);
-        abort_if((clone $active)->whereHas('delivery', fn ($delivery) => $delivery->where('status', 'picked_up'))->exists(),
+        abort_if((clone $active)->whereHas('delivery', fn ($delivery) => $delivery->whereIn('status', ['picked_up', 'in_delivery']))->exists(),
             409, 'A picked-up delivery must be closed before cancelling the donation.');
         foreach ($active->lockForUpdate()->get() as $benefit) {
             $allocations->cancel($food, $benefit);
         }
-        $food->update(['status' => 'cancelled']);
+        $food->forceFill([
+            'status' => 'cancelled',
+            'remaining_quantity' => $food->original_quantity === null ? null : 0,
+            'reserved_quantity' => $food->original_quantity === null ? null : 0,
+            'cancelled_by' => $request->user()->id,
+            'cancelled_at' => now(),
+        ])->save();
         return response()->json(['ok' => true]);
     }
 

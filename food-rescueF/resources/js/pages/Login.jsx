@@ -14,23 +14,33 @@ export default function Login() {
   const { state } = useLocation();
   const [showConfirmation, setShowConfirmation] = useState(Boolean(state?.submitted));
   const [registration, setRegistration] = useState(null);
+  const [suspendedMessage, setSuspendedMessage] = useState("");
   const navigate = useNavigate();
-  const [form, setForm] = useState({ email: "", password: "" });
+  const [form, setForm] = useState({ identifier: "", password: "" });
   const [busy, setBusy] = useState(false);
-  const registrationKind = registration?.role === "beneficiary" ? "beneficiary" : "donor";
+  const registrationKind = registration?.role === "beneficiary"
+    ? "beneficiary"
+    : registration?.role === "volunteer"
+      ? "volunteer"
+      : "donor";
 
   const handle = async (e) => {
     e.preventDefault();
     setBusy(true);
     setShowConfirmation(false);
     setRegistration(null);
+    setSuspendedMessage("");
     try {
-      const u = await login(form.email, form.password);
+      const u = await login(form.identifier, form.password);
       toast.success(`Welcome, ${u.name}`);
       navigate(roleHome(u.role));
     } catch (err) {
       if (err.response?.status === 403 && err.response.data.registration) {
         setRegistration(err.response.data.registration);
+        return;
+      }
+      if (err.response?.status === 403 && err.response.data.account_status === "suspended") {
+        setSuspendedMessage(err.response.data.detail || t("account_suspended_notice"));
         return;
       }
       toast.error(
@@ -58,13 +68,21 @@ export default function Login() {
             {registration.can_submit && <Link to={"/" + registrationKind + "/registration"} className="font-medium text-rose-700 underline">{t(registrationKind + "_resume_application")}</Link>}
           </section>
         )}
+        {suspendedMessage && (
+          <section role="alert" className="mt-4 rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">
+            {suspendedMessage}
+          </section>
+        )}
         <form onSubmit={handle} className="mt-8 space-y-4" data-testid="login-form">
-          <Field label={t("email")}>
+          <Field label={t("login_identifier")}>
             <input
-              type="email"
+              type="text"
+              dir="ltr"
+              autoComplete="username"
               required
-              value={form.email}
-              onChange={(e) => { setRegistration(null); setForm({ ...form, email: e.target.value }); }}
+              placeholder={t("login_identifier_placeholder")}
+              value={form.identifier}
+              onChange={(e) => { setRegistration(null); setSuspendedMessage(""); setForm({ ...form, identifier: e.target.value }); }}
               className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none transition-all"
               data-testid="login-email"
             />
@@ -96,9 +114,10 @@ export default function Login() {
         </p>
         {!registration?.can_submit && <Link to="/donor/registration" className="mt-4 block text-center text-sm font-medium text-rose-700 underline">{t("donor_resume_application")}</Link>}
         {!(registrationKind === "beneficiary" && registration?.can_submit) && <Link to="/beneficiary/registration" className="mt-2 block text-center text-sm font-medium text-rose-700 underline">{t("beneficiary_resume_application")}</Link>}
+        {!(registrationKind === "volunteer" && registration?.can_submit) && <Link to="/volunteer/registration" className="mt-2 block text-center text-sm font-medium text-rose-700 underline">{t("volunteer_resume_application")}</Link>}
         <div className="mt-8 text-xs text-gray-400 bg-gray-50 rounded-xl p-4 border border-gray-100">
           <div className="font-medium text-gray-500 mb-1">Demo accounts</div>
-          restaurant@rescue.com · beneficiary@rescue.com · volunteer@rescue.com — password: <code>password123</code>
+          +967700000002 / restaurant@rescue.com · +967700000003 / beneficiary@rescue.com · +967700000004 / volunteer@rescue.com — password: <code>password123</code>
         </div>
       </div>
     </PublicLayout>

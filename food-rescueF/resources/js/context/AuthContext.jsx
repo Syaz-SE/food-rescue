@@ -20,9 +20,10 @@ export function AuthProvider({ children }) {
       const status = error.response?.status;
       const code = error.response?.data?.code;
       const publicRequest = ["/auth/login", "/donor/registration/access", "/donor/registration",
-        "/beneficiary/registration/access", "/beneficiary/registration"].includes(error.config?.url);
+        "/beneficiary/registration/access", "/beneficiary/registration",
+        "/volunteer/registration/access", "/volunteer/registration"].includes(error.config?.url);
       if (token && error.config?.headers?.Authorization === `Bearer ${token}` &&
-          ((status === 401 && !publicRequest) || ["DONOR_INACTIVE", "BENEFICIARY_INACTIVE", "ACCOUNT_INACTIVE"].includes(code))) {
+          ((status === 401 && !publicRequest) || ["DONOR_INACTIVE", "BENEFICIARY_INACTIVE", "VOLUNTEER_INACTIVE", "ACCOUNT_INACTIVE"].includes(code))) {
         clearSession();
       }
       if (code === "TERMS_ACCEPTANCE_REQUIRED") checkSession();
@@ -68,23 +69,34 @@ export function AuthProvider({ children }) {
     refresh();
   }, []);
 
-  const login = async (email, password) => {
-    const { data } = await api.post("/auth/login", { email, password });
+  const login = async (identifier, password) => {
+    const { data } = await api.post("/auth/login", { identifier, password });
     localStorage.setItem("token", data.token);
     setUser(data.user);
     return data.user;
   };
 
   const register = async (payload) => {
-    const { data } = await api.post("/auth/register", payload);
+    const cleanPayload = {
+      ...payload,
+      email: payload.email?.trim() ? payload.email.trim() : null,
+    };
+    const { data } = await api.post("/auth/register", cleanPayload);
     if (data.registration) {
       clearSession();
       pendingApplication.current = {
         role: payload.role,
-        credentials: { email: payload.email, password: payload.password },
+        credentials: {
+          identifier: payload.phone || payload.email,
+          email: payload.email || "",
+          password: payload.password,
+        },
         data: {
-          registration: data.registration, organization: null,
-          profile: payload.role === "beneficiary" ? { full_name: payload.name, phone_number: payload.phone } : null,
+          registration: data.registration,
+          organization: null,
+          profile: ["beneficiary", "volunteer"].includes(payload.role)
+            ? { full_name: payload.name, phone_number: payload.phone }
+            : null,
         },
       };
       return null;
@@ -109,7 +121,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh, updateProfile, pendingApplication, clearSession }}>
+    <AuthContext.Provider value={{ user, setUser, loading, login, register, logout, refresh, updateProfile, pendingApplication, clearSession }}>
       {children}
     </AuthContext.Provider>
   );

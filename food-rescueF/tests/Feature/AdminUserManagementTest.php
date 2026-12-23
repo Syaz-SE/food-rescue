@@ -75,10 +75,10 @@ class AdminUserManagementTest extends TestCase
             $this->requested('GET', $url, [], $admin)->assertOk()->assertJsonPath('profile', null);
             $this->requested('PATCH', $url, [
                 'full_name' => 'Updated '.$id, 'email' => 'UPDATED'.$id.'@example.test',
-                'phone_number' => '0712345678', 'profile' => $profile,
+                'phone_number' => '07123456'.$id, 'profile' => $profile,
             ], $admin)->assertOk()->assertJsonPath('full_name', 'Updated '.$id)
                 ->assertJsonPath('email', 'updated'.$id.'@example.test')
-                ->assertJsonPath('phone_number', '0712345678')
+                ->assertJsonPath('phone_number', '07123456'.$id)
                 ->assertJsonMissingPath('password')->assertJsonMissingPath('password_hash')
                 ->assertJsonMissingPath('remember_token')->assertJsonStructure(['created_at', 'updated_at']);
             $result = $this->requested('GET', $url, [], $admin)->assertOk();
