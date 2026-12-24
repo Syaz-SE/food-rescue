@@ -28,6 +28,23 @@ class BeneficiaryLimits
         ];
     }
 
+    public function summary(int $userId, ?Beneficiary $profile, ?Carbon $at = null): array
+    {
+        $at ??= now();
+        $info = $this->describe($profile);
+        $consumed = $this->consumedToday($userId, $at);
+        $effective = $info['effective_limit'];
+        $remaining = $effective === null ? null : max(0, (int) floor($effective - $consumed));
+        $nextReset = $at->copy()->utc()->startOfDay()->addDay();
+
+        return $info + [
+            'consumed_today' => $consumed,
+            'remaining_today' => $remaining,
+            'unit' => 'meal',
+            'resets_at' => $nextReset->toIso8601String(),
+        ];
+    }
+
     public function check(int $userId, ?Beneficiary $profile, int $meals, Carbon $at): void
     {
         $type = $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL;

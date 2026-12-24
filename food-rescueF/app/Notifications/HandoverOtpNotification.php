@@ -10,6 +10,7 @@ class HandoverOtpNotification extends Notification
     public function __construct(
         private FoodRequest $benefitRequest,
         private string $recipientRole,
+        private string $stage = 'donor_handover',
     ) {}
 
     public function via(object $notifiable): array
@@ -21,16 +22,22 @@ class HandoverOtpNotification extends Notification
     {
         $title = $this->benefitRequest->food?->title ?? ('#' . $this->benefitRequest->food_id);
         $actionUrl = $this->recipientRole === 'volunteer' ? '/volunteer/mine' : '/my-requests';
+        $isDeliveryReceipt = $this->stage === 'beneficiary_delivery';
 
         // Never leak the raw OTP inside notification tables or logs; the authorized recipient fetches it securely via API.
         return [
-            'type' => 'handover_otp_ready',
+            'type' => $isDeliveryReceipt ? 'delivery_receipt_otp_ready' : 'handover_otp_ready',
+            'stage' => $this->stage,
             'request_id' => $this->benefitRequest->id,
             'food_id' => $this->benefitRequest->food_id,
             'recipient_role' => $this->recipientRole,
             'action_url' => $actionUrl,
-            'message_ar' => "رمز تأكيد استلام الطعام للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتبرع عند الاستلام.",
-            'message_en' => "Your food handover OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the donor during collection.",
+            'message_ar' => $isDeliveryReceipt
+                ? "رمز تأكيد استلام التوصيل للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتطوع عند وصول الطعام."
+                : "رمز تأكيد استلام الطعام للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتبرع عند الاستلام.",
+            'message_en' => $isDeliveryReceipt
+                ? "Your delivery receipt OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the volunteer when receiving the food."
+                : "Your food handover OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the donor during collection.",
         ];
     }
 }

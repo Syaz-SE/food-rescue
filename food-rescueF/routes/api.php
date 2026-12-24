@@ -6,12 +6,14 @@ use App\Http\Controllers\Api\AdminBeneficiaryController;
 use App\Http\Controllers\Api\AdminBeneficiaryLimitController;
 use App\Http\Controllers\Api\AdminDeliveryController;
 use App\Http\Controllers\Api\AdminDonorController;
+use App\Http\Controllers\Api\AdminFeedbackController;
 use App\Http\Controllers\Api\AdminFoodMonitoringController;
 use App\Http\Controllers\Api\AdminMatchingController;
 use App\Http\Controllers\Api\AdminReportController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AdminVolunteerController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BeneficiaryExperienceController;
 use App\Http\Controllers\Api\BeneficiaryRegistrationController;
 use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\DonorOrganizationController;
@@ -92,10 +94,14 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Beneficiary
     Route::middleware(['role:beneficiary', 'terms.accepted'])->group(function () {
+        Route::get('/beneficiary/summary', [BeneficiaryExperienceController::class, 'summary']);
         Route::post('/requests', [RequestController::class, 'store']);
         Route::get('/requests/mine', [RequestController::class, 'mine']);
         Route::patch('/requests/{id}/cancel', [RequestController::class, 'cancel'])->whereNumber('id');
         Route::patch('/requests/{id}/receive', [RequestController::class, 'receive'])->whereNumber('id');
+        Route::post('/requests/{id}/rate', [BeneficiaryExperienceController::class, 'rate'])->whereNumber('id');
+        Route::get('/beneficiary/feedback', [BeneficiaryExperienceController::class, 'feedbackIndex']);
+        Route::post('/beneficiary/feedback', [BeneficiaryExperienceController::class, 'feedbackStore']);
     });
 
     // Volunteer
@@ -107,6 +113,8 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::post('/deliveries/{deliveryId}/accept-assignment', [DeliveryController::class, 'acceptAssignment'])->whereNumber('deliveryId');
         Route::post('/deliveries/{deliveryId}/decline-assignment', [DeliveryController::class, 'declineAssignment'])->whereNumber('deliveryId');
         Route::patch('/deliveries/{deliveryId}/status', [DeliveryController::class, 'updateStatus']);
+        Route::post('/deliveries/{deliveryId}/confirm-delivery-otp', [DeliveryController::class, 'confirmDeliveryOtp'])
+            ->whereNumber('deliveryId')->middleware('throttle:10,1,delivery-otp-verify');
     });
 
     // Admin
@@ -171,5 +179,8 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/analytics', [AdminController::class, 'analytics']);
         Route::get('/terms/outdated-users', [TermsController::class, 'outdatedUsers']);
         Route::post('/terms/publish', [TermsController::class, 'publish']);
+        Route::get('/ratings', [AdminFeedbackController::class, 'ratings']);
+        Route::get('/feedback', [AdminFeedbackController::class, 'feedbackIndex']);
+        Route::patch('/feedback/{id}', [AdminFeedbackController::class, 'feedbackUpdate'])->whereNumber('id');
     });
 });

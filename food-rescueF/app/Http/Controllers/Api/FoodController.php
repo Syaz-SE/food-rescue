@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Notifications\CancellationRequestSubmittedNotification;
 use App\Services\FoodAllocations;
 use App\Support\DonationQuantity;
+use App\Support\GeoDistance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -23,9 +24,22 @@ class FoodController extends Controller
     /** Public & beneficiary browse: unauthenticated users only see requestable (available + unexpired) donations. */
     public function index(Request $request)
     {
+        $filters = $request->validate([
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'max_distance_km' => ['nullable', 'numeric', 'min:0.5', 'max:500'],
+            'use_registered_location' => ['nullable', 'boolean'],
+        ]);
+
+        if (($request->filled('latitude') && !$request->filled('longitude')) || (!$request->filled('latitude') && $request->filled('longitude'))) {
+            throw ValidationException::withMessages([
+                'latitude' => 'Both latitude and longitude must be provided together.',
+            ]);
+        }
+
         $at = now();
         $user = $request->user('sanctum');
-        $query = Food::query()->with(['restaurant', 'category']);
+        $query = Food::query()->with(['restaurant', 'category', 'donorOrganization']);
 
         if (!$user || $user->role === 'beneficiary') {
             // Strictly restrict public & beneficiary browsing to requestable (available/open & unexpired) donations.
@@ -59,7 +73,46 @@ class FoodController extends Controller
             });
         }
 
-        return FoodResource::collection($query->latest()->get());
+        $originLat = isset($filters['latitude']) ? (float) $filters['latitude'] : null;
+        $originLng = isset($filters['longitude']) ? (float) $filters['longitude'] : null;
+
+        if ($originLat === null && $user && $user->role === 'beneficiary') {
+            $beneficiary = $user->beneficiary()->first();
+            if ($beneficiary && GeoDistance::validCoordinates($beneficiary->latitude, $beneficiary->longitude)) {
+                $originLat = (float) $beneficiary->latitude;
+                $originLng = (float) $beneficiary->longitude;
+            }
+        }
+
+        $maxDistanceKm = isset($filters['max_distance_km']) ? (float) $filters['max_distance_km'] : null;
+        if (($maxDistanceKm !== null || $request->boolean('use_registered_location')) && ($originLat === null || $originLng === null)) {
+            throw ValidationException::withMessages([
+                'latitude' => 'Provide valid geographic coordinates or save your location in your profile to filter by distance.',
+            ]);
+        }
+
+        $items = $query->latest()->get();
+
+        if ($originLat !== null && $originLng !== null) {
+            foreach ($items as $food) {
+                $foodLat = $food->pickup_latitude ?? $food->donorOrganization?->latitude;
+                $foodLng = $food->pickup_longitude ?? $food->donorOrganization?->longitude;
+                if (GeoDistance::validCoordinates($foodLat, $foodLng)) {
+                    $food->setAttribute('distance_km', GeoDistance::km($originLat, $originLng, (float) $foodLat, (float) $foodLng));
+                } else {
+                    $food->setAttribute('distance_km', null);
+                }
+            }
+
+            if ($maxDistanceKm !== null) {
+                $items = $items
+                    ->filter(fn (Food $food) => $food->distance_km !== null && (float) $food->distance_km <= $maxDistanceKm)
+                    ->sortBy(fn (Food $food) => [$food->distance_km, -($food->created_at?->getTimestamp() ?? 0)])
+                    ->values();
+            }
+        }
+
+        return FoodResource::collection($items);
     }
 
     /** Restaurant: my listings with optional search, category, status, expiration filters, and action flags. */
@@ -126,7 +179,7 @@ class FoodController extends Controller
     {
         $at = now();
         $user = $request->user('sanctum');
-        $food = Food::with(['restaurant', 'category'])->findOrFail($id);
+        $food = Food::with(['restaurant', 'category', 'donorOrganization'])->findOrFail($id);
 
         $isRequestable = in_array($food->currentStatus($at), Food::OPEN, true)
             && ($food->remaining_quantity === null || (float) $food->remaining_quantity > 0);
@@ -138,6 +191,20 @@ class FoodController extends Controller
             $hasRequest = $user->role === 'beneficiary' && $food->requests()->where('beneficiary_id', $user->id)->exists();
             $hasDelivery = $user->role === 'volunteer' && $food->requests()->whereHas('delivery', fn ($d) => $d->where('volunteer_id', $user->id))->exists();
             abort_unless($isRequestable || $isOwner || $hasRequest || $hasDelivery, 404);
+        }
+
+        if ($user && $user->role === 'beneficiary') {
+            $beneficiary = $user->beneficiary()->first();
+            $foodLat = $food->pickup_latitude ?? $food->donorOrganization?->latitude;
+            $foodLng = $food->pickup_longitude ?? $food->donorOrganization?->longitude;
+            if ($beneficiary
+                && GeoDistance::validCoordinates($beneficiary->latitude, $beneficiary->longitude)
+                && GeoDistance::validCoordinates($foodLat, $foodLng)) {
+                $food->setAttribute(
+                    'distance_km',
+                    GeoDistance::km((float) $beneficiary->latitude, (float) $beneficiary->longitude, (float) $foodLat, (float) $foodLng)
+                );
+            }
         }
 
         return new FoodResource($food);

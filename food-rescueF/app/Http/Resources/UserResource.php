@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Beneficiary;
 use App\Models\DonorOrganization;
 use App\Models\Volunteer;
+use App\Services\BeneficiaryLimits;
 use App\Services\TermsService;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -28,6 +29,10 @@ class UserResource extends JsonResource
             'verification_status' => $verificationStatus,
             'account_status' => $accountStatus,
             'profile' => $profile,
+            'daily_benefit_summary' => $this->when(
+                $user->role === 'beneficiary',
+                fn () => app(BeneficiaryLimits::class)->summary($user->id, $user->beneficiary)
+            ),
             'terms_accepted_at' => optional($user->terms_accepted_at)->toIso8601String(),
             'terms_version' => $user->terms_version,
             'current_terms_version' => $termsService->currentVersion(),
@@ -81,6 +86,8 @@ class UserResource extends JsonResource
                 'priority_level' => $ben->priority_level ?? 'normal',
                 'daily_limit' => $ben->daily_limit,
                 'address' => $ben->address ?? $user->address,
+                'latitude' => $ben->latitude !== null ? (float) $ben->latitude : null,
+                'longitude' => $ben->longitude !== null ? (float) $ben->longitude : null,
                 'review_status' => $status,
                 'is_verified' => (bool) $ben->is_verified,
                 'status_reason' => $ben->status_reason,

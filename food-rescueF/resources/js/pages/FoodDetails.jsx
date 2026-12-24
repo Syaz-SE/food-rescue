@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, MapPin, Clock, Package } from "lucide-react";
+import { ArrowLeft, MapPin, Clock, Package, ShieldCheck } from "lucide-react";
 import { DashboardLayout, roleHome } from "../components/Layout";
-import { StatusBadge } from "../components/Status";
+import LocationPicker from "../components/LocationPicker";
+import { ExpirationBadge, StatusBadge } from "../components/Status";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
@@ -14,10 +15,15 @@ export default function FoodDetails() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [food, setFood] = useState(null);
+  const [summary, setSummary] = useState(user?.daily_benefit_summary ?? null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [type, setType] = useState("pickup");
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(user?.profile?.address ?? user?.address ?? "");
+  const [deliveryCoords, setDeliveryCoords] = useState({
+    latitude: user?.profile?.latitude ?? "",
+    longitude: user?.profile?.longitude ?? "",
+  });
   const [notes, setNotes] = useState("");
   const [quantity, setQuantity] = useState("");
   const [expectedCollectionTime, setExpectedCollectionTime] = useState("");
@@ -41,8 +47,17 @@ export default function FoodDetails() {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
+    if (user?.role === "beneficiary") {
+      api.get("/beneficiary/summary", { signal: controller.signal })
+        .then(({ data }) => {
+          if (!controller.signal.aborted && data?.daily_benefit_summary) {
+            setSummary(data.daily_benefit_summary);
+          }
+        })
+        .catch(() => {});
+    }
     return () => controller.abort();
-  }, [id]);
+  }, [id, user?.role]);
 
   const request = async () => {
     if (!user) return navigate("/login");
@@ -52,16 +67,24 @@ export default function FoodDetails() {
       || (food.unit === "meal" && !Number.isInteger(Number(quantity))))) {
       return toast.error(t("benefit_quantity") + " · " + t("donation_remaining_quantity") + " " + food.remaining_quantity);
     }
+    const payload = {
+      food_id: id,
+      type,
+      delivery_address: type === "delivery" ? address.trim() : null,
+      notes,
+      requested_quantity: quantity === "" ? null : quantity,
+      expected_collection_time: expectedCollectionTime ? new Date(expectedCollectionTime).toISOString() : null,
+    };
+    if (type === "delivery"
+      && deliveryCoords.latitude !== "" && deliveryCoords.latitude !== null
+      && deliveryCoords.longitude !== "" && deliveryCoords.longitude !== null) {
+      payload.delivery_latitude = Number(deliveryCoords.latitude);
+      payload.delivery_longitude = Number(deliveryCoords.longitude);
+    }
+
     setBusy(true);
     try {
-      await api.post("/requests", {
-        food_id: id,
-        type,
-        delivery_address: type === "delivery" ? address : null,
-        notes,
-        requested_quantity: quantity === "" ? null : quantity,
-        expected_collection_time: expectedCollectionTime ? new Date(expectedCollectionTime).toISOString() : null,
-      });
+      await api.post("/requests", payload);
       toast.success("Request sent!");
       navigate("/my-requests");
     } catch (err) {
@@ -104,8 +127,14 @@ export default function FoodDetails() {
           </div>
         </div>
         <div>
-          <div className="flex items-center gap-3 mb-3">
+          <div className="flex items-center flex-wrap gap-2 mb-3">
             <StatusBadge donation status={food.status} />
+            <ExpirationBadge condition={food.expiration_condition} secondsUntilExpiry={food.seconds_until_expiry} />
+            {typeof food.distance_km === "number" && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200">
+                {food.distance_km} {t("distance_from_you")}
+              </span>
+            )}
             <span className="text-xs text-gray-400">{food.restaurant_name}</span>
           </div>
           <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{food.title}</h1>
@@ -113,8 +142,26 @@ export default function FoodDetails() {
 
           <div className="grid grid-cols-2 gap-4 mt-6">
             <Info icon={<Package size={16} />} label={t("quantity")} value={food.quantity} />
-            <Info icon={<MapPin size={16} />} label={t("location")} value={food.location} />
-            <Info icon={<Clock size={16} />} label="Posted" value={new Date(food.created_at).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { dateStyle: "medium", timeStyle: "short" })} />
+            <Info icon={<MapPin size={16} />} label={t("donor_handover_location")} value={
+              <div>
+                <span>{food.location}</span>
+                {food.pickup_latitude != null && food.pickup_longitude != null && (
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${food.pickup_latitude}&mlon=${food.pickup_longitude}#map=16/${food.pickup_latitude}/${food.pickup_longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-xs text-rose-700 underline mt-1"
+                  >
+                    {t("open_on_map")}
+                  </a>
+                )}
+              </div>
+            } />
+            <Info icon={<Clock size={16} />} label={t("donation_expiry_datetime")} value={
+              food.expiry_datetime
+                ? new Date(food.expiry_datetime).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { dateStyle: "medium", timeStyle: "short" })
+                : "—"
+            } />
             <Info label={t("price")} value={<span className="text-rose-600 font-semibold">{food.price > 0 ? `$${food.price.toFixed(2)}` : t("free")}</span>} />
           </div>
 
@@ -122,14 +169,25 @@ export default function FoodDetails() {
             && (food.remaining_quantity == null || Number(food.remaining_quantity) > 0) && (!user || user.role === "beneficiary") && (
             <div className="mt-8 bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
               <h3 className="font-semibold text-gray-900 mb-4">{t("request_food")}</h3>
+              {summary && summary.effective_limit !== null && (
+                <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center gap-2" data-testid="food-details-daily-limit">
+                  <ShieldCheck size={15} className="text-emerald-600 shrink-0" />
+                  <span>
+                    {t("daily_remaining_today")}: <strong>{summary.remaining_today}</strong> / {summary.effective_limit} {t("donation_unit_meal")}
+                  </span>
+                </div>
+              )}
               {food.remaining_quantity != null && (
                 <label className="mb-4 block space-y-1 text-sm font-medium">
                   <span>{t("benefit_quantity")} · {t("donation_unit_" + food.unit)}</span>
                   <input type="number" min={food.unit === "meal" ? "1" : "0.001"} max={food.remaining_quantity}
                     step={food.unit === "meal" ? "1" : "0.001"} value={quantity} onChange={(e) => setQuantity(e.target.value)}
                     className="w-full rounded-xl border border-gray-200 px-4 py-2" />
-                  <span className="block text-gray-600">{t("donation_remaining_quantity")} {food.remaining_quantity}
-                    {food.unit === "meal" && " · " + t("meal_capacity")}</span>
+                  <span className="block text-xs text-gray-600">
+                    {t("donation_remaining_quantity")}: {food.remaining_quantity}
+                    {food.unit === "meal" && " · " + t("meal_capacity")}
+                    {food.unit !== "meal" && food.meal_equivalent != null && ` · ${t("donation_meal_equivalent")}: ${food.meal_equivalent}`}
+                  </span>
                 </label>
               )}
               <div>
@@ -151,15 +209,23 @@ export default function FoodDetails() {
                 </div>
               </div>
               {type === "delivery" && (
-                <div className="mt-4">
-                  <label className="text-sm font-medium text-gray-700 mb-1.5 block">{t("delivery_address")}</label>
-                  <textarea
-                    rows={3}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder={t("delivery_placeholder")}
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none resize-none"
-                    data-testid="req-address"
+                <div className="mt-4 space-y-3">
+                  <div>
+                    <label className="text-sm font-medium text-gray-700 mb-1.5 block">{t("delivery_address")}</label>
+                    <textarea
+                      rows={3}
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder={t("delivery_placeholder")}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none resize-none"
+                      data-testid="req-address"
+                    />
+                  </div>
+                  <LocationPicker
+                    latitude={deliveryCoords.latitude}
+                    longitude={deliveryCoords.longitude}
+                    onChange={setDeliveryCoords}
+                    disabled={busy}
                   />
                 </div>
               )}

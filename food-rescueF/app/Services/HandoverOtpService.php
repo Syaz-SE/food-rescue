@@ -43,6 +43,7 @@ class HandoverOtpService
         }
 
         $existing = HandoverOtp::where('request_id', $benefit->id)
+            ->where('stage', 'donor_handover')
             ->where('recipient_role', $recipientRole)
             ->where('recipient_user_id', $recipientUserId)
             ->whereNull('verified_at')
@@ -63,6 +64,7 @@ class HandoverOtpService
         $otp = DB::transaction(function () use ($benefit, $recipientRole, $recipientUserId, $code, $expiresAt) {
             // Delete by primary key only when unverified rows exist to avoid InnoDB supremum gap-lock deadlocks on concurrent inserts.
             $staleIds = HandoverOtp::where('request_id', $benefit->id)
+                ->where('stage', 'donor_handover')
                 ->whereNull('verified_at')
                 ->pluck('id');
             if ($staleIds->isNotEmpty()) {
@@ -81,21 +83,112 @@ class HandoverOtpService
             ]);
         }, 3);
 
-        $recipientUser?->notify(new HandoverOtpNotification($benefit, $recipientRole));
+        $recipientUser?->notify(new HandoverOtpNotification($benefit, $recipientRole, 'donor_handover'));
 
         return $otp;
     }
 
     /**
-     * Reveal the active OTP ONLY to the authorized receiving party (beneficiary for pickup, assigned volunteer for delivery).
+     * Issue (or retrieve active) final delivery-receipt OTP bound strictly to this delivery request and its beneficiary.
+     * Shown by the beneficiary to the assigned volunteer upon arrival, and verified by the volunteer to complete delivery.
+     */
+    public function issueDeliveryReceiptOtp(FoodRequest $benefit): ?HandoverOtp
+    {
+        $benefit->loadMissing(['food', 'beneficiary', 'delivery']);
+
+        if (
+            $benefit->type !== 'delivery'
+            || $benefit->status !== 'in_progress'
+            || $benefit->beneficiary_confirmed_at !== null
+            || !$benefit->delivery
+            || !in_array($benefit->delivery->status, ['picked_up', 'in_delivery'], true)
+        ) {
+            return null;
+        }
+
+        $existing = HandoverOtp::where('request_id', $benefit->id)
+            ->where('stage', 'beneficiary_delivery')
+            ->where('recipient_role', 'beneficiary')
+            ->where('recipient_user_id', $benefit->beneficiary_id)
+            ->whereNull('verified_at')
+            ->where('expires_at', '>', now())
+            ->where('attempts', '<', 5)
+            ->latest('id')
+            ->first();
+
+        if ($existing) {
+            return $existing;
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $expiresAt = $benefit->food?->expiry_datetime && $benefit->food->expiry_datetime->isFuture()
+            ? $benefit->food->expiry_datetime->copy()->min(now()->addHours(24))
+            : now()->addHours(12);
+
+        $otp = DB::transaction(function () use ($benefit, $code, $expiresAt) {
+            $staleIds = HandoverOtp::where('request_id', $benefit->id)
+                ->where('stage', 'beneficiary_delivery')
+                ->whereNull('verified_at')
+                ->pluck('id');
+            if ($staleIds->isNotEmpty()) {
+                HandoverOtp::whereIn('id', $staleIds)->delete();
+            }
+
+            return HandoverOtp::create([
+                'request_id' => $benefit->id,
+                'stage' => 'beneficiary_delivery',
+                'recipient_role' => 'beneficiary',
+                'recipient_user_id' => $benefit->beneficiary_id,
+                'code_hash' => Hash::make($code),
+                'code_encrypted' => Crypt::encryptString($code),
+                'attempts' => 0,
+                'expires_at' => $expiresAt,
+            ]);
+        }, 3);
+
+        $benefit->beneficiary?->notify(new HandoverOtpNotification($benefit, 'beneficiary', 'beneficiary_delivery'));
+
+        return $otp;
+    }
+
+    /**
+     * Reveal the active OTP ONLY to the authorized receiving party:
+     * - Self-collection (`pickup`): beneficiary views `donor_handover` OTP to show to the donor.
+     * - Delivery pickup (`delivery`, `on_the_way`): assigned volunteer views `donor_handover` OTP to show to the donor.
+     * - Delivery final receipt (`delivery`, `picked_up`/`in_delivery`): beneficiary views `beneficiary_delivery` OTP to show to the volunteer.
      */
     public function revealForRecipient(FoodRequest $benefit, User $user): array
     {
         $benefit->loadMissing(['food', 'delivery']);
         $isSelfPickupRecipient = $benefit->type === 'pickup' && $user->role === 'beneficiary' && $benefit->beneficiary_id === $user->id;
-        $isDeliveryRecipient = $benefit->type === 'delivery' && $user->role === 'volunteer' && $benefit->delivery?->volunteer_id === $user->id;
+        $isDeliveryVolunteerRecipient = $benefit->type === 'delivery' && $user->role === 'volunteer' && $benefit->delivery?->volunteer_id === $user->id;
+        $isDeliveryBeneficiaryRecipient = $benefit->type === 'delivery'
+            && $user->role === 'beneficiary'
+            && $benefit->beneficiary_id === $user->id
+            && in_array($benefit->delivery?->status, ['picked_up', 'in_delivery', 'delivered'], true);
 
-        abort_unless($isSelfPickupRecipient || $isDeliveryRecipient, 403, 'You are not authorized to view this handover OTP.');
+        abort_unless($isSelfPickupRecipient || $isDeliveryVolunteerRecipient || $isDeliveryBeneficiaryRecipient, 403, 'You are not authorized to view this handover OTP.');
+
+        if ($isDeliveryBeneficiaryRecipient) {
+            abort_if($benefit->beneficiary_confirmed_at !== null || $benefit->status === 'completed', 409, 'Food delivery receipt has already been confirmed for this request.');
+            abort_unless(
+                $benefit->status === 'in_progress' && in_array($benefit->delivery?->status, ['picked_up', 'in_delivery'], true),
+                409,
+                'The delivery receipt OTP is available after the volunteer collects the food from the donor.'
+            );
+
+            $otp = $this->issueDeliveryReceiptOtp($benefit);
+            abort_if(!$otp, 409, 'Delivery receipt OTP is not available for this request.');
+
+            return [
+                'request_id' => $benefit->id,
+                'stage' => $otp->stage,
+                'recipient_role' => $otp->recipient_role,
+                'code' => Crypt::decryptString($otp->code_encrypted),
+                'expires_at' => $otp->expires_at->toIso8601String(),
+            ];
+        }
+
         abort_if($benefit->handover_verified_at !== null, 409, 'Food handover has already been confirmed for this request.');
         abort_unless(in_array($benefit->status, FoodRequest::RESERVED, true), 409, 'This request is not ready for handover.');
 
@@ -108,6 +201,7 @@ class HandoverOtpService
 
         return [
             'request_id' => $benefit->id,
+            'stage' => $otp->stage,
             'recipient_role' => $otp->recipient_role,
             'code' => Crypt::decryptString($otp->code_encrypted),
             'expires_at' => $otp->expires_at->toIso8601String(),
@@ -142,6 +236,7 @@ class HandoverOtpService
             }
 
             $otp = HandoverOtp::where('request_id', $benefit->id)
+                ->where('stage', 'donor_handover')
                 ->where('recipient_role', $expectedRole)
                 ->where('recipient_user_id', $expectedRecipientId)
                 ->whereNull('verified_at')
@@ -202,6 +297,76 @@ class HandoverOtpService
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
         }, 3);
 
+        if ($updated && $updated->type === 'delivery') {
+            $this->issueDeliveryReceiptOtp($updated);
+        }
+
         return ['request' => $updated, 'errors' => $error];
+    }
+
+    /**
+     * Volunteer verifies the final delivery-receipt OTP presented by the beneficiary upon food delivery.
+     * Atomically completes the delivery and benefit request with canonical `foods -> requests -> deliveries` lock order.
+     */
+    public function verifyDeliveryByVolunteer(int $deliveryId, string $code, User $volunteer, FoodAllocations $allocations): array
+    {
+        $initial = Delivery::with('request')->findOrFail($deliveryId);
+        $error = null;
+
+        $updated = DB::transaction(function () use ($initial, $code, $volunteer, $allocations, &$error) {
+            // Canonical lock order: foods -> requests -> deliveries
+            $food = Food::lockForUpdate()->findOrFail($initial->request->food_id);
+            $benefit = FoodRequest::with(['food', 'delivery'])->lockForUpdate()->findOrFail($initial->request_id);
+            $delivery = Delivery::lockForUpdate()->findOrFail($initial->id);
+
+            abort_unless($volunteer->role === 'volunteer' && $delivery->volunteer_id === $volunteer->id, 403, 'Not your delivery.');
+            abort_unless($benefit->type === 'delivery' && $benefit->status === 'in_progress', 409, 'This delivery request is not eligible for delivery confirmation.');
+            abort_unless(in_array($delivery->status, ['picked_up', 'in_delivery'], true), 409, 'Food must be picked up before confirming delivery to the beneficiary.');
+            abort_if($food->expirationCondition(now()) === 'expired', 409, 'Cannot confirm delivery for an expired donation.');
+
+            $otp = HandoverOtp::where('request_id', $benefit->id)
+                ->where('stage', 'beneficiary_delivery')
+                ->where('recipient_role', 'beneficiary')
+                ->where('recipient_user_id', $benefit->beneficiary_id)
+                ->whereNull('verified_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$otp || $otp->expires_at->isPast()) {
+                $error = ['otp' => ['No active delivery receipt OTP found or the code has expired.']];
+                return null;
+            }
+            if ($otp->attempts >= 5) {
+                $error = ['otp' => ['Too many invalid OTP attempts. Ask the beneficiary to refresh the code.']];
+                return null;
+            }
+            if (!Hash::check($code, $otp->code_hash)) {
+                $otp->increment('attempts');
+                $error = ['otp' => ['The delivery receipt OTP code is incorrect.']];
+                return null;
+            }
+
+            $now = now();
+            $otp->update([
+                'verified_at' => $now,
+                'verified_by' => $volunteer->id,
+            ]);
+
+            $allocations->receive($food, $benefit, null, true);
+            $benefit->update([
+                'volunteer_confirmed_delivery_at' => $now,
+                'beneficiary_confirmed_at' => $now,
+                'conflict_status' => $benefit->conflict_status === 'open' ? null : $benefit->conflict_status,
+            ]);
+            $delivery->update([
+                'status' => 'delivered',
+                'delivered_at' => $now,
+            ]);
+
+            return $delivery->fresh(['request.food.restaurant', 'request.beneficiary', 'volunteer']);
+        }, 3);
+
+        return ['delivery' => $updated, 'errors' => $error];
     }
 }

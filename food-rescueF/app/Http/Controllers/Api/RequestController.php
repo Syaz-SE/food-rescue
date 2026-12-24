@@ -9,6 +9,7 @@ use App\Models\Beneficiary;
 use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\User;
+use App\Notifications\RequestCancelledNotification;
 use App\Notifications\RequestDecisionNotification;
 use App\Services\BeneficiaryLimits;
 use App\Services\FoodAllocations;
@@ -21,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 
 class RequestController extends Controller
 {
-    private const RELATIONS = ['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer'];
+    private const RELATIONS = ['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer', 'rating'];
 
     public function store(Request $request, BeneficiaryLimits $limits, FoodAllocations $allocations)
     {
@@ -30,11 +31,19 @@ class RequestController extends Controller
             'type' => ['required', Rule::in(['pickup', 'delivery'])],
             'notes' => ['nullable', 'string', 'max:1024'],
             'delivery_address' => ['nullable', 'string', 'max:1024'],
+            'delivery_latitude' => ['nullable', 'numeric', 'between:-90,90', 'decimal:0,6'],
+            'delivery_longitude' => ['nullable', 'numeric', 'between:-180,180', 'decimal:0,6'],
             'requested_quantity' => ['nullable', 'numeric', 'decimal:0,3', 'between:0.001,999999999.999'],
             'expected_collection_time' => ['nullable', 'date', 'after:now'],
         ]);
-        if ($data['type'] === 'delivery' && empty($data['delivery_address'])) {
+        if ($data['type'] === 'delivery' && empty(trim((string) ($data['delivery_address'] ?? '')))) {
             return response()->json(['detail' => 'Delivery address required for delivery'], 400);
+        }
+        if ((isset($data['delivery_latitude']) && !isset($data['delivery_longitude']))
+            || (!isset($data['delivery_latitude']) && isset($data['delivery_longitude']))) {
+            throw ValidationException::withMessages([
+                'delivery_latitude' => 'Both delivery latitude and longitude must be provided together.',
+            ]);
         }
 
         $benefit = DB::transaction(function () use ($data, $request, $limits, $allocations) {
@@ -76,12 +85,21 @@ class RequestController extends Controller
                 ]);
             }
 
+            $deliveryLat = $data['type'] === 'delivery'
+                ? ($data['delivery_latitude'] ?? $profile?->latitude)
+                : null;
+            $deliveryLng = $data['type'] === 'delivery'
+                ? ($data['delivery_longitude'] ?? $profile?->longitude)
+                : null;
+
             return $food->requests()->create([
                 'beneficiary_id' => $user->id,
                 'beneficiary_type' => $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL,
                 'type' => $data['type'],
                 'notes' => $data['notes'] ?? null,
-                'delivery_address' => $data['delivery_address'] ?? null,
+                'delivery_address' => $data['type'] === 'delivery' ? trim((string) $data['delivery_address']) : null,
+                'delivery_latitude' => $deliveryLat,
+                'delivery_longitude' => $deliveryLng,
                 'expected_collection_time' => $expectedCollection,
                 'status' => 'pending',
                 'requested_quantity' => $quantity,
@@ -92,7 +110,7 @@ class RequestController extends Controller
         return new RequestResource($benefit->load(self::RELATIONS));
     }
 
-    public function mine(Request $request)
+    public function mine(Request $request, BeneficiaryLimits $limits)
     {
         $query = FoodRequest::with(self::RELATIONS)->where('beneficiary_id', $request->user()->id);
         if ($status = $request->query('status')) {
@@ -113,6 +131,21 @@ class RequestController extends Controller
                     ->orWhereRaw("LOWER(COALESCE(delivery_address, '')) LIKE ? ESCAPE '!'", [$term])
                     ->orWhereRaw("LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '!'", [$term]);
             });
+        }
+
+        if ($request->boolean('paginate') || $request->has('page')) {
+            $perPage = min(50, max(1, (int) $request->query('per_page', 10)));
+            $paginator = $query->latest()->paginate($perPage);
+            $user = $request->user();
+
+            return response()->json([
+                'data' => RequestResource::collection($paginator->getCollection())->resolve($request),
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'daily_benefit_summary' => $limits->summary($user->id, $user->beneficiary()->first()),
+            ]);
         }
 
         return RequestResource::collection($query->latest()->get());
@@ -217,8 +250,30 @@ class RequestController extends Controller
             abort_unless(($user->role === 'restaurant' && $food->user_id === $user->id)
                 || ($user->role === 'beneficiary' && $benefit->beneficiary_id === $user->id), 403);
             abort_unless(in_array($benefit->status, ['pending', ...FoodRequest::RESERVED], true), 409, 'This request cannot be cancelled.');
+            abort_if($benefit->handover_verified_at !== null, 409, 'This request cannot be cancelled after verified handover.');
+            if ($user->role === 'beneficiary') {
+                abort_if($benefit->donor_confirmed_at !== null, 409, 'This request cannot be cancelled after donor handover confirmation.');
+            }
             abort_if(in_array($benefit->delivery?->status, ['picked_up', 'in_delivery', 'delivered'], true), 409, 'Confirm delivery before closing a picked-up or delivered request.');
+
+            $wasReserved = in_array($benefit->status, FoodRequest::RESERVED, true);
+            $activeVolunteer = $benefit->delivery && in_array($benefit->delivery->status, \App\Models\Delivery::ACTIVE_STATUSES, true)
+                ? $benefit->delivery->volunteer
+                : null;
+
             $allocations->cancel($food, $benefit);
+
+            $benefit->loadMissing(['food.restaurant', 'beneficiary']);
+            if ($wasReserved) {
+                if ($user->role === 'beneficiary') {
+                    $food->restaurant?->notify(new RequestCancelledNotification($benefit, 'beneficiary', 'restaurant'));
+                } else {
+                    $benefit->beneficiary?->notify(new RequestCancelledNotification($benefit, 'restaurant', 'beneficiary'));
+                }
+                if ($activeVolunteer) {
+                    $activeVolunteer->notify(new RequestCancelledNotification($benefit, $user->role, 'volunteer'));
+                }
+            }
         });
     }
 

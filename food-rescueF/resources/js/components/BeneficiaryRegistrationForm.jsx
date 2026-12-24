@@ -3,6 +3,7 @@ import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 import { DocumentField } from "./DonorOrganizationForm";
 import { DonorStatus } from "./DonorRegistrationDetails";
+import LocationPicker from "./LocationPicker";
 
 const inputClass = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-200 outline-none";
 const individualFields = [
@@ -20,8 +21,6 @@ const fields = [
   { name: "national_id", label: "beneficiary_national_id", inputMode: "numeric", pattern: "[0-9٠-٩۰-۹]{6,20}", maxLength: 20 },
   { name: "phone_number", label: "users_phone_number", type: "tel", inputMode: "tel", maxLength: 32 },
   { name: "address", label: "beneficiary_address", maxLength: 500, multiline: true },
-  { name: "latitude", label: "donor_latitude", type: "number", step: "any", min: -90, max: 90, optional: true },
-  { name: "longitude", label: "donor_longitude", type: "number", step: "any", min: -180, max: 180, optional: true },
 ];
 const identityDocuments = ["identity_front", "identity_back"];
 
@@ -30,6 +29,10 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
   const { registration, profile, documents = {} } = application.data;
   const lockedType = registration.beneficiary_type;
   const [type, setType] = useState(lockedType ?? "");
+  const [coords, setCoords] = useState({
+    latitude: profile?.latitude ?? "",
+    longitude: profile?.longitude ?? "",
+  });
   const [files, setFiles] = useState({});
   const [errors, setErrors] = useState({});
   const [error, setError] = useState("");
@@ -52,8 +55,16 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
     for (const name of documentNames) {
       if (!files[name]) body.delete(name);
     }
-    if (!body.get("latitude")) body.delete("latitude");
-    if (!body.get("longitude")) body.delete("longitude");
+    if (coords.latitude !== "" && coords.latitude !== null && coords.latitude !== undefined) {
+      body.set("latitude", String(coords.latitude));
+    } else {
+      body.delete("latitude");
+    }
+    if (coords.longitude !== "" && coords.longitude !== null && coords.longitude !== undefined) {
+      body.set("longitude", String(coords.longitude));
+    } else {
+      body.delete("longitude");
+    }
 
     submitting.current = true;
     setErrors({});
@@ -112,6 +123,19 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
                 </label>
               );
             })}
+            <div className="sm:col-span-2">
+              <LocationPicker
+                latitude={coords.latitude}
+                longitude={coords.longitude}
+                onChange={setCoords}
+                disabled={saving}
+              />
+              {(errors.latitude || errors.longitude) && (
+                <span className="mt-1 block text-xs text-rose-700">
+                  {formatApiError(errors.latitude ?? errors.longitude)}
+                </span>
+              )}
+            </div>
           </fieldset>
           <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
             <legend className="mb-3 font-medium text-gray-900">{t("donor_documents")}</legend>

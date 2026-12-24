@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Globe, LogOut, Utensils, LayoutDashboard, Package, Inbox, Truck, Search, UserCircle2, Users, Activity, FileText, Bell } from "lucide-react";
+import { Globe, LogOut, Utensils, LayoutDashboard, Package, Inbox, Truck, Search, UserCircle2, Users, Activity, FileText, Bell, MessageSquare } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { api } from "../lib/api";
@@ -267,6 +267,7 @@ export function DashboardLayout({ children, role, donorOperations = false }) {
           { to: "/admin/matching", icon: <Activity size={18} />, label: t("admin_matching"), key: "matching" },
           { to: "/admin/deliveries", icon: <Truck size={18} />, label: t("admin_deliveries"), key: "d" },
           { to: "/admin/analytics", icon: <Activity size={18} />, label: t("admin_analytics"), key: "a" },
+          { to: "/admin/feedback", icon: <MessageSquare size={18} />, label: t("admin_feedback"), key: "fb" },
           termsItem,
         ]
       : role === "restaurant"

@@ -21,6 +21,7 @@ import { AdminBeneficiaries, AdminBeneficiaryDetails } from "./pages/AdminBenefi
 import { AdminDonorDetails, AdminDonorList } from "./pages/AdminDonors";
 import { AdminVolunteers, AdminVolunteerDetails } from "./pages/AdminVolunteers";
 import AdminMatching from "./pages/AdminMatching";
+import AdminFeedback from "./pages/AdminFeedback";
 import DonorRegistration, { BeneficiaryApplication, DonorApplication, VolunteerApplication } from "./pages/DonorRegistration";
 import Terms from "./pages/Terms";
 import Account from "./pages/Account";
@@ -66,6 +67,7 @@ function App() {
             <Route path="/admin/matching" element={<Protected roles={["admin"]}><AdminMatching /></Protected>} />
             <Route path="/admin/deliveries" element={<Protected roles={["admin"]}><AdminDashboard tab="deliveries" /></Protected>} />
             <Route path="/admin/analytics" element={<Protected roles={["admin"]}><AdminDashboard tab="analytics" /></Protected>} />
+            <Route path="/admin/feedback" element={<Protected roles={["admin"]}><AdminFeedback /></Protected>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

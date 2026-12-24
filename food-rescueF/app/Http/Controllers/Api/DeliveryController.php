@@ -146,7 +146,7 @@ class DeliveryController extends Controller
         return new DeliveryResource($delivery->load(self::RELATIONS));
     }
 
-    public function updateStatus(Request $request, int $deliveryId, FoodAllocations $allocations)
+    public function updateStatus(Request $request, int $deliveryId, FoodAllocations $allocations, HandoverOtpService $otpService)
     {
         $data = $request->validate([
             'status' => ['required', Rule::in(['on_the_way', 'picked_up', 'in_delivery', 'delivered'])],
@@ -209,6 +209,32 @@ class DeliveryController extends Controller
             return $delivery;
         }, 3);
 
+        if (in_array($delivery->status, ['picked_up', 'in_delivery'], true)) {
+            $otpService->issueDeliveryReceiptOtp($delivery->request->fresh());
+        }
+
         return new DeliveryResource($delivery->load(self::RELATIONS));
+    }
+
+    /**
+     * Requirement 3.7 (Scenario A): Volunteer verifies the beneficiary's 6-digit delivery-receipt OTP
+     * to atomically confirm final delivery and complete the request.
+     */
+    public function confirmDeliveryOtp(Request $request, int $deliveryId, HandoverOtpService $otpService, FoodAllocations $allocations)
+    {
+        $data = $request->validate([
+            'otp' => ['required', 'string', 'size:6', 'regex:/\A[0-9]{6}\z/'],
+        ]);
+
+        $result = $otpService->verifyDeliveryByVolunteer($deliveryId, $data['otp'], $request->user(), $allocations);
+        if ($result['errors'] !== null) {
+            $firstMessage = collect($result['errors'])->flatten()->first() ?? 'Invalid delivery receipt OTP.';
+            return response()->json([
+                'message' => $firstMessage,
+                'errors' => $result['errors'],
+            ], 422);
+        }
+
+        return new DeliveryResource($result['delivery']);
     }
 }

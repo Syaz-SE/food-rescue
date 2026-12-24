@@ -19,6 +19,8 @@ export default function VolunteerDashboard({ tab = "available" }) {
   const [loading, setLoading] = useState(true);
   const [togglingAvail, setTogglingAvail] = useState(false);
   const [handoverOtps, setHandoverOtps] = useState({});
+  const [deliveryOtpInputs, setDeliveryOtpInputs] = useState({});
+  const [verifyingDeliveryId, setVerifyingDeliveryId] = useState(null);
 
   const revealOtp = async (requestId) => {
     try {
@@ -120,6 +122,25 @@ export default function VolunteerDashboard({ tab = "available" }) {
     }
   };
 
+  const verifyDeliveryOtp = async (deliveryId) => {
+    const code = (deliveryOtpInputs[deliveryId] || "").trim();
+    if (!/^[0-9]{6}$/.test(code)) {
+      toast.error(t("handover_otp_6_digits"));
+      return;
+    }
+    setVerifyingDeliveryId(deliveryId);
+    try {
+      await api.post(`/deliveries/${deliveryId}/confirm-delivery-otp`, { otp: code });
+      toast.success(t("delivery_otp_confirmed_success"));
+      setDeliveryOtpInputs((prev) => ({ ...prev, [deliveryId]: "" }));
+      load();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || err.message);
+    } finally {
+      setVerifyingDeliveryId(null);
+    }
+  };
+
   return (
     <DashboardLayout role="volunteer">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
@@ -211,7 +232,19 @@ export default function VolunteerDashboard({ tab = "available" }) {
                     <StatusBadge status={r.status} />
                   </div>
                   <p className="text-sm text-gray-500 mt-1">{t("from")}: {r.restaurant_name || r.request?.restaurant_name}</p>
-                  <p className="text-sm text-gray-500">{t("to")}: {r.delivery_address || r.request?.delivery_address}</p>
+                  <p className="text-sm text-gray-500">
+                    {t("to")}: {r.delivery_address || r.request?.delivery_address}
+                    {r.delivery_latitude != null && r.delivery_longitude != null && (
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${r.delivery_latitude}&mlon=${r.delivery_longitude}#map=16/${r.delivery_latitude}/${r.delivery_longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ms-2 text-xs text-rose-700 underline"
+                      >
+                        {t("open_on_map")}
+                      </a>
+                    )}
+                  </p>
                   {r.request?.received_quantity != null && <p className="text-sm">{t("donation_received_quantity")} {r.request.received_quantity}</p>}
                   {r.decline_reason && <p className="text-xs text-rose-700 mt-1">{r.decline_reason}</p>}
                 </div>
@@ -258,7 +291,29 @@ export default function VolunteerDashboard({ tab = "available" }) {
                 </div>
               )}
               {["picked_up", "in_delivery"].includes(r.status) && r.request && (
-                <div className="mt-3">
+                <div className="mt-3 space-y-3">
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 flex flex-wrap items-center gap-2" data-testid={`vol-verify-delivery-otp-${r.id}`}>
+                    <span className="text-xs font-medium text-indigo-950">{t("verify_delivery_otp_label")}</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="000000"
+                      value={deliveryOtpInputs[r.id] || ""}
+                      onChange={(e) => setDeliveryOtpInputs((prev) => ({ ...prev, [r.id]: e.target.value.replace(/[^0-9]/g, "") }))}
+                      className="w-28 rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-center font-mono text-sm tracking-widest"
+                      data-testid={`vol-delivery-otp-input-${r.id}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={verifyingDeliveryId === r.id}
+                      onClick={() => verifyDeliveryOtp(r.id)}
+                      className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                      data-testid={`vol-delivery-otp-submit-${r.id}`}
+                    >
+                      {verifyingDeliveryId === r.id ? "..." : t("verify_delivery_otp_btn")}
+                    </button>
+                  </div>
                   <ReceiptForm benefit={r.request} action={t("mark_delivered")}
                     onSave={(payload) => updateStatus(r.id, "delivered", payload)} />
                 </div>

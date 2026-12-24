@@ -24,6 +24,8 @@ class FoodRequest extends Model
         'type',
         'notes',
         'delivery_address',
+        'delivery_latitude',
+        'delivery_longitude',
         'status',
         'requested_quantity',
         'received_quantity',
@@ -50,6 +52,8 @@ class FoodRequest extends Model
     protected $casts = [
         'requested_quantity' => 'decimal:3',
         'received_quantity' => 'decimal:3',
+        'delivery_latitude' => 'decimal:6',
+        'delivery_longitude' => 'decimal:6',
         'donor_confirmed_at' => 'datetime',
         'volunteer_confirmed_pickup_at' => 'datetime',
         'volunteer_confirmed_delivery_at' => 'datetime',
@@ -94,6 +98,35 @@ class FoodRequest extends Model
     public function handoverOtps()
     {
         return $this->hasMany(HandoverOtp::class, 'request_id');
+    }
+
+    public function rating()
+    {
+        return $this->hasOne(BenefitRating::class, 'request_id');
+    }
+
+    public function feedback()
+    {
+        return $this->hasMany(BeneficiaryFeedback::class, 'request_id');
+    }
+
+    /**
+     * Requirement 3.5: Beneficiary may cancel ONLY while under review (pending) or approved/reserved,
+     * and strictly BEFORE donor handover confirmation or pickup.
+     */
+    public function canBeCancelledByBeneficiary(): bool
+    {
+        if (!in_array($this->status, ['pending', ...self::RESERVED], true)) {
+            return false;
+        }
+        if ($this->handover_verified_at !== null || $this->donor_confirmed_at !== null) {
+            return false;
+        }
+        if (in_array($this->delivery?->status, ['picked_up', 'in_delivery', 'delivered'], true)) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

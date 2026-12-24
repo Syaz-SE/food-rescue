@@ -34,8 +34,13 @@ class FoodResource extends JsonResource
             'storage_temp' => $this->storage_temp,
             'price' => (float) $this->price,
             'location' => $this->location,
-            'pickup_latitude' => $this->pickup_latitude !== null ? (float) $this->pickup_latitude : null,
-            'pickup_longitude' => $this->pickup_longitude !== null ? (float) $this->pickup_longitude : null,
+            'pickup_latitude' => $this->pickup_latitude !== null
+                ? (float) $this->pickup_latitude
+                : ($this->relationLoaded('donorOrganization') && $this->donorOrganization?->latitude !== null ? (float) $this->donorOrganization->latitude : null),
+            'pickup_longitude' => $this->pickup_longitude !== null
+                ? (float) $this->pickup_longitude
+                : ($this->relationLoaded('donorOrganization') && $this->donorOrganization?->longitude !== null ? (float) $this->donorOrganization->longitude : null),
+            'distance_km' => $this->when(array_key_exists('distance_km', $this->resource->getAttributes()) && $this->distance_km !== null, fn () => round((float) $this->distance_km, 2)),
             'image_url' => $this->image_url,
             'status' => $this->resource->currentStatus($at),
             'expiration_condition' => $this->resource->expirationCondition($at),
