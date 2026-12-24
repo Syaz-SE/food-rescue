@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { MapPin, Clock, Search } from "lucide-react";
+import { toast } from "sonner";
 import { DashboardLayout } from "../components/Layout";
-import { StatusBadge } from "../components/Status";
+import { ExpirationBadge, StatusBadge } from "../components/Status";
 import { useLang } from "../context/LangContext";
-import { api } from "../lib/api";
+import { api, formatApiError } from "../lib/api";
 
 export default function Browse() {
   const { t, lang } = useLang();
@@ -27,6 +28,8 @@ export default function Browse() {
       if (nextExp) params.expiration = nextExp;
       const { data } = await api.get("/food", { params });
       setItems(data);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_load_failed"));
     } finally {
       setLoading(false);
     }
@@ -103,8 +106,9 @@ export default function Browse() {
                   {f.image_url && (
                     <img src={f.image_url} alt={f.title} className="w-full h-full object-cover" />
                   )}
-                  <div className="absolute top-3 end-3">
+                  <div className="absolute top-3 end-3 flex flex-col items-end gap-1">
                     <StatusBadge status={f.status} />
+                    <ExpirationBadge condition={f.expiration_condition} secondsUntilExpiry={f.seconds_until_expiry} />
                   </div>
                 </div>
                 <div className="p-5 flex-1 flex flex-col">

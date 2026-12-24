@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\DonorRequestResource;
 use App\Http\Resources\RequestResource;
 use App\Models\Beneficiary;
 use App\Models\Food;
@@ -11,7 +12,9 @@ use App\Models\User;
 use App\Notifications\RequestDecisionNotification;
 use App\Services\BeneficiaryLimits;
 use App\Services\FoodAllocations;
+use App\Services\HandoverOtpService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +31,7 @@ class RequestController extends Controller
             'notes' => ['nullable', 'string', 'max:1024'],
             'delivery_address' => ['nullable', 'string', 'max:1024'],
             'requested_quantity' => ['nullable', 'numeric', 'decimal:0,3', 'between:0.001,999999999.999'],
+            'expected_collection_time' => ['nullable', 'date', 'after:now'],
         ]);
         if ($data['type'] === 'delivery' && empty($data['delivery_address'])) {
             return response()->json(['detail' => 'Delivery address required for delivery'], 400);
@@ -61,12 +65,24 @@ class RequestController extends Controller
             }
             abort_if($active->exists(), 400, 'This food already has an active request for this beneficiary or is requested as a whole.');
 
+            $expectedCollection = isset($data['expected_collection_time'])
+                ? Carbon::parse($data['expected_collection_time'])->utc()
+                : ($food->expiry_datetime && $food->expiry_datetime->isFuture()
+                    ? now()->addHours(2)->min($food->expiry_datetime->copy()->subMinutes(15)->max(now()->addMinutes(15)))
+                    : now()->addHours(2));
+            if (isset($data['expected_collection_time']) && $food->expiry_datetime && $expectedCollection->gt($food->expiry_datetime)) {
+                throw ValidationException::withMessages([
+                    'expected_collection_time' => 'Expected collection time must be on or before the donation expiration time.',
+                ]);
+            }
+
             return $food->requests()->create([
                 'beneficiary_id' => $user->id,
                 'beneficiary_type' => $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL,
                 'type' => $data['type'],
                 'notes' => $data['notes'] ?? null,
                 'delivery_address' => $data['delivery_address'] ?? null,
+                'expected_collection_time' => $expectedCollection,
                 'status' => 'pending',
                 'requested_quantity' => $quantity,
                 'unit' => $food->unit,
@@ -104,7 +120,7 @@ class RequestController extends Controller
 
     public function forRestaurant(Request $request)
     {
-        $query = FoodRequest::with(self::RELATIONS)
+        $query = FoodRequest::with(['food.restaurant', 'food.category', 'delivery.volunteer'])
             ->whereHas('food', fn ($food) => $food->where('user_id', $request->user()->id));
 
         if ($foodId = $request->query('food_id')) {
@@ -121,55 +137,94 @@ class RequestController extends Controller
             }
         }
         if (($q = trim((string) $request->query('q', ''))) !== '') {
-            $query->where(function ($w) use ($q) {
-                $w->whereHas('food', fn ($f) => $f->where('title', 'like', "%$q%"))
-                    ->orWhereHas('beneficiary', fn ($b) => $b->where('full_name', 'like', "%$q%"))
-                    ->orWhere('delivery_address', 'like', "%$q%")
-                    ->orWhere('notes', 'like', "%$q%");
+            // Privacy (Req 3.1): Donors may search by food title or request ID, never by beneficiary personal info.
+            $term = '%'.strtr(mb_strtolower($q), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $query->where(function ($w) use ($term, $q) {
+                $w->whereHas('food', fn ($f) => $f->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term]));
+                if (ctype_digit($q)) {
+                    $w->orWhereKey((int) $q);
+                }
             });
         }
 
-        return RequestResource::collection($query->latest()->get());
+        return DonorRequestResource::collection($query->latest()->get());
     }
 
-    public function accept(Request $request, int $id, FoodAllocations $allocations)
+    public function accept(Request $request, int $id, FoodAllocations $allocations, HandoverOtpService $otpService)
     {
-        return $this->change($id, function (Food $food, FoodRequest $benefit) use ($request, $allocations) {
+        $benefit = $this->changeModel($id, function (Food $food, FoodRequest $benefit) use ($request, $allocations) {
             abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
             abort_unless($benefit->status === 'pending', 400, 'Request already handled');
             $allocations->reserve($food, $benefit);
             $benefit->update(['approved_by' => $request->user()->id, 'approved_at' => now()]);
             $benefit->beneficiary?->notify(new RequestDecisionNotification($benefit->fresh('food'), 'accepted'));
         });
+
+        if ($benefit->type === 'pickup') {
+            $otpService->issueForRequest($benefit);
+        }
+
+        return new DonorRequestResource($benefit->load(['food.restaurant', 'food.category', 'delivery.volunteer']));
     }
 
     public function reject(Request $request, int $id)
     {
         $data = $request->validate(['reason' => ['nullable', 'string', 'max:1000']]);
 
-        return $this->change($id, function (Food $food, FoodRequest $benefit) use ($request, $data) {
+        $benefit = $this->changeModel($id, function (Food $food, FoodRequest $benefit) use ($request, $data) {
             abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
             abort_unless($benefit->status === 'pending', 400, 'Request already handled');
             $benefit->update(['status' => 'rejected', 'rejection_reason' => $data['reason'] ?? null]);
             $benefit->beneficiary?->notify(new RequestDecisionNotification($benefit->fresh('food'), 'rejected', $data['reason'] ?? null));
         });
+
+        return new DonorRequestResource($benefit->load(['food.restaurant', 'food.category', 'delivery.volunteer']));
+    }
+
+    public function handoverOtp(Request $request, int $id, HandoverOtpService $otpService)
+    {
+        $benefit = FoodRequest::with(['food', 'delivery'])->findOrFail($id);
+
+        return response()->json(
+            $otpService->revealForRecipient($benefit, $request->user()),
+            headers: ['Cache-Control' => 'private, no-store']
+        );
+    }
+
+    public function confirmHandoverOtp(Request $request, int $id, HandoverOtpService $otpService, FoodAllocations $allocations)
+    {
+        $data = $request->validate([
+            'otp' => ['required', 'string', 'size:6', 'regex:/\A[0-9]{6}\z/'],
+        ]);
+
+        $result = $otpService->verifyByDonor($id, $data['otp'], $request->user(), $allocations);
+        if ($result['errors'] !== null) {
+            // Return 422 response directly (instead of throwing) so EnsureDonorIsActive's outer DB::transaction commits the attempt counter.
+            $firstMessage = collect($result['errors'])->flatten()->first() ?? 'Invalid handover OTP.';
+            return response()->json([
+                'message' => $firstMessage,
+                'errors' => $result['errors'],
+            ], 422);
+        }
+
+        return new DonorRequestResource($result['request']);
     }
 
     public function cancel(Request $request, int $id, FoodAllocations $allocations)
     {
-        return $this->change($id, function (Food $food, FoodRequest $benefit) use ($request, $allocations) {
+        return $this->change($request, $id, function (Food $food, FoodRequest $benefit) use ($request, $allocations) {
             $user = $request->user();
             abort_unless(($user->role === 'restaurant' && $food->user_id === $user->id)
                 || ($user->role === 'beneficiary' && $benefit->beneficiary_id === $user->id), 403);
             abort_unless(in_array($benefit->status, ['pending', ...FoodRequest::RESERVED], true), 409, 'This request cannot be cancelled.');
-            abort_if(in_array($benefit->delivery?->status, ['picked_up', 'in_delivery'], true), 409, 'Confirm delivery before closing a picked-up request.');
+            abort_if(in_array($benefit->delivery?->status, ['picked_up', 'in_delivery', 'delivered'], true), 409, 'Confirm delivery before closing a picked-up or delivered request.');
             $allocations->cancel($food, $benefit);
         });
     }
 
     public function donorConfirmHandoff(Request $request, int $id)
     {
-        return $this->change($id, function (Food $food, FoodRequest $benefit) use ($request) {
+        return $this->change($request, $id, function (Food $food, FoodRequest $benefit) use ($request) {
             abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
             abort_unless(in_array($benefit->status, FoodRequest::RESERVED, true), 409, 'Only reserved requests can confirm handoff.');
             $updates = [
@@ -189,7 +244,7 @@ class RequestController extends Controller
     {
         $data = $request->validate(['reason' => ['nullable', 'string', 'max:1000']]);
 
-        return $this->change($id, function (Food $food, FoodRequest $benefit) use ($request, $data) {
+        return $this->change($request, $id, function (Food $food, FoodRequest $benefit) use ($request, $data) {
             $user = $request->user();
             $involved = $food->user_id === $user->id
                 || $benefit->beneficiary_id === $user->id
@@ -209,9 +264,12 @@ class RequestController extends Controller
             'final' => ['sometimes', 'boolean'],
         ]);
 
-        return $this->change($id, function (Food $food, FoodRequest $benefit) use ($request, $data, $allocations) {
+        return $this->change($request, $id, function (Food $food, FoodRequest $benefit) use ($request, $data, $allocations) {
             abort_unless($benefit->beneficiary_id === $request->user()->id, 403);
-            abort_unless($benefit->type === 'pickup', 409, 'The assigned volunteer confirms delivery.');
+            $canConfirmDelivery = $benefit->type === 'delivery'
+                && $benefit->status === 'in_progress'
+                && $benefit->volunteer_confirmed_delivery_at !== null;
+            abort_unless($benefit->type === 'pickup' || $canConfirmDelivery, 409, 'The assigned volunteer confirms delivery.');
             $received = isset($data['received_quantity']) ? (float) $data['received_quantity'] : null;
             if ($benefit->status === 'completed' && ($received === null || $received === (float) $benefit->received_quantity)) {
                 return;
@@ -220,16 +278,25 @@ class RequestController extends Controller
         });
     }
 
-    private function change(int $id, callable $apply)
+    private function changeModel(int $id, callable $apply): FoodRequest
     {
         $foodId = FoodRequest::findOrFail($id)->food_id;
-        $benefit = DB::transaction(function () use ($foodId, $id, $apply) {
+
+        return DB::transaction(function () use ($foodId, $id, $apply) {
             $food = Food::lockForUpdate()->findOrFail($foodId);
             $benefit = FoodRequest::lockForUpdate()->findOrFail($id);
             $apply($food, $benefit);
 
             return $benefit;
         }, 3);
+    }
+
+    private function change(Request $request, int $id, callable $apply)
+    {
+        $benefit = $this->changeModel($id, $apply);
+        if ($request->user()?->role === 'restaurant') {
+            return new DonorRequestResource($benefit->load(['food.restaurant', 'food.category', 'delivery.volunteer']));
+        }
 
         return new RequestResource($benefit->load(self::RELATIONS));
     }

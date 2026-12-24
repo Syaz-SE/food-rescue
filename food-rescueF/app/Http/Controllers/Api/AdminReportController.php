@@ -151,7 +151,7 @@ class AdminReportController extends Controller
                 fwrite($out, "\xEF\xBB\xBF");
                 fputcsv($out, $headers);
                 foreach ($rows as $row) {
-                    fputcsv($out, array_map(fn ($key) => $row[$key] ?? '', $headers));
+                    fputcsv($out, array_map(fn ($key) => $this->sanitizeCsvCell($row[$key] ?? ''), $headers));
                 }
                 fclose($out);
             }, "ekkram-report-{$type}-" . now()->format('Ymd-His') . '.csv', [
@@ -346,13 +346,36 @@ class AdminReportController extends Controller
         return [$headers, $rows];
     }
 
+    private function sanitizeCsvCell(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+        $str = (string) $value;
+        // Neutralize spreadsheet formula injection while preserving valid phone numbers (+967...) and plain numbers (-10.5).
+        if (preg_match('/\A[=@\t\r]/', $str) === 1) {
+            return "'" . $str;
+        }
+        if (preg_match('/\A[+-]/', $str) === 1 && preg_match('/\A\+?[0-9]{7,15}\z/', $str) !== 1 && !is_numeric($str)) {
+            return "'" . $str;
+        }
+
+        return $str;
+    }
+
     private function volunteerPerformanceReport(?Carbon $from, ?Carbon $to): array
     {
         $headers = ['volunteer_id', 'full_name', 'phone', 'availability_status', 'active_assignments', 'completed_tasks', 'declined_tasks', 'acceptance_rate_pct', 'avg_delivery_minutes'];
         $volunteers = User::where('role', 'volunteer')->with('volunteer')->get();
+        $volunteerIds = $volunteers->pluck('id')->all();
+        $deliveriesByVolunteer = empty($volunteerIds)
+            ? collect()
+            : $this->applyDateRange(Delivery::whereIn('volunteer_id', $volunteerIds), $from, $to)
+                ->get()
+                ->groupBy('volunteer_id');
         $rows = [];
         foreach ($volunteers as $vol) {
-            $deliveries = $this->applyDateRange(Delivery::where('volunteer_id', $vol->id), $from, $to)->get();
+            $deliveries = $deliveriesByVolunteer->get($vol->id, collect());
             $active = $deliveries->whereIn('status', Delivery::ACTIVE_STATUSES)->count();
             $completed = $deliveries->where('status', 'delivered');
             $declined = $deliveries->where('status', 'declined')->count();

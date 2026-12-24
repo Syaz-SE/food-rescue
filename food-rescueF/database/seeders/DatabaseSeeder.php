@@ -45,6 +45,28 @@ class DatabaseSeeder extends Seeder
                 'is_deleted' => false,
             ]
         );
+        if (!$restaurant->donorOrganization()->exists()) {
+            $restaurant->donorOrganization()->forceCreate([
+                'org_name' => 'Green Leaf Bistro',
+                'donor_type' => 'restaurant',
+                'commercial_lic' => 'DEMO-CR-001',
+                'address' => 'Downtown - Main Street',
+                'latitude' => 15.369445,
+                'longitude' => 44.191006,
+                'contact_person' => 'Green Leaf Manager',
+                'national_id' => '1000000001',
+                'phone_number' => '+967700000002',
+                'email' => 'restaurant@rescue.com',
+                'registration_document_path' => 'seed/registration.pdf',
+                'identity_front_path' => 'seed/front.png',
+                'identity_back_path' => 'seed/back.png',
+                'review_status' => 'approved',
+                'is_active' => true,
+                'workflow_version' => 1,
+                'submitted_at' => now(),
+                'reviewed_at' => now(),
+            ]);
+        }
         User::firstOrCreate(
             ['email' => 'beneficiary@rescue.com'],
             [
@@ -107,6 +129,7 @@ class DatabaseSeeder extends Seeder
                     ...$l,
                     'user_id' => $restaurant->id,
                     'status' => 'available',
+                    'expiry_datetime' => now()->addDays(2),
                 ]);
             }
         }

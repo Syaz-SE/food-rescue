@@ -55,9 +55,12 @@ class MatchingService
         $persisted = collect();
 
         DB::transaction(function () use ($food, $scored, $total, &$persisted) {
-            MatchingRecommendation::where('food_id', $food->id)
+            $staleIds = MatchingRecommendation::where('food_id', $food->id)
                 ->where('status', 'suggested')
-                ->delete();
+                ->pluck('id');
+            if ($staleIds->isNotEmpty()) {
+                MatchingRecommendation::whereIn('id', $staleIds)->delete();
+            }
 
             foreach ($scored as $idx => $entry) {
                 $rank = $idx + 1;
@@ -80,7 +83,7 @@ class MatchingService
                     'food.category',
                 ]));
             }
-        });
+        }, 3);
 
         return $persisted;
     }
@@ -107,8 +110,8 @@ class MatchingService
             ->get()
             ->filter(fn (User $v) => ($v->volunteer?->availability_status ?? 'available') === 'available');
 
-        $donorLat = $request->food?->donorOrganization?->latitude;
-        $donorLng = $request->food?->donorOrganization?->longitude;
+        $donorLat = $request->food?->pickup_latitude ?? $request->food?->donorOrganization?->latitude;
+        $donorLng = $request->food?->pickup_longitude ?? $request->food?->donorOrganization?->longitude;
         $needsCold = $request->food?->storage_temp !== null && (float) $request->food->storage_temp <= 10.0;
 
         $activeCounts = Delivery::whereIn('status', Delivery::ACTIVE_STATUSES)
@@ -198,9 +201,14 @@ class MatchingService
                 ));
             }
 
+            $freshRequest = $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
+            if ($freshRequest->type === 'pickup') {
+                app(HandoverOtpService::class)->issueForRequest($freshRequest);
+            }
+
             return [
                 'recommendation' => $rec->fresh(['beneficiary.beneficiary', 'request', 'suggestedVolunteer.volunteer']),
-                'request' => $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']),
+                'request' => $freshRequest,
             ];
         });
     }
@@ -318,8 +326,8 @@ class MatchingService
 
         // 3. Distance (0-20 pts)
         $distanceKm = null;
-        $donorLat = $food->donorOrganization?->latitude;
-        $donorLng = $food->donorOrganization?->longitude;
+        $donorLat = $food->pickup_latitude ?? $food->donorOrganization?->latitude;
+        $donorLng = $food->pickup_longitude ?? $food->donorOrganization?->longitude;
         if ($donorLat !== null && $donorLng !== null && $profile?->latitude !== null && $profile?->longitude !== null) {
             $distanceKm = $this->haversineKm((float) $donorLat, (float) $donorLng, (float) $profile->latitude, (float) $profile->longitude);
             $distancePts = $distanceKm <= 3 ? 20.0 : ($distanceKm <= 10 ? 14.0 : ($distanceKm <= 25 ? 8.0 : 4.0));

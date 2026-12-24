@@ -14,6 +14,16 @@ export default function MyRequests() {
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
   const [loading, setLoading] = useState(true);
+  const [handoverOtps, setHandoverOtps] = useState({});
+
+  const revealOtp = async (requestId) => {
+    try {
+      const { data } = await api.get(`/requests/${requestId}/handover-otp`);
+      setHandoverOtps((prev) => ({ ...prev, [requestId]: data }));
+    } catch (error) {
+      toast.error(formatApiError(error.response?.data?.errors ?? error.response?.data?.message ?? t("donor_action_failed")));
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -104,11 +114,42 @@ export default function MyRequests() {
                   {r.rejection_reason && <p className="text-sm text-gray-700">{t("rejection_reason")} · {r.rejection_reason}</p>}
                 </div>
               </div>
-              {["pending", "accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery"].includes(r.delivery_status) && (
+              {["pending", "accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery", "delivered"].includes(r.delivery_status) && (
                 <button type="button" className="mt-3 text-sm text-rose-700 underline" onClick={() => change(r.id, "cancel")}>{t("benefit_cancel")}</button>
               )}
-              {r.type === "pickup" && r.status === "accepted" && <div className="mt-4"><ReceiptForm benefit={r}
-                action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", payload)} /></div>}
+              {r.type === "pickup" && r.status === "accepted" && (
+                <div className="mt-4 space-y-3">
+                  {!r.handover_verified_at && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                      {handoverOtps[r.id] ? (
+                        <div className="text-sm text-amber-900">
+                          <span className="font-medium">{t("handover_otp_label")}: </span>
+                          <code className="text-lg font-bold tracking-widest bg-white px-2.5 py-0.5 rounded-lg border border-amber-300" data-testid={`handover-otp-${r.id}`}>
+                            {handoverOtps[r.id].code}
+                          </code>
+                          <span className="block text-xs text-amber-800 mt-1">{t("handover_otp_show_donor")}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-xs text-amber-900">{t("handover_otp_show_donor")}</span>
+                          <button type="button" onClick={() => revealOtp(r.id)}
+                            className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+                            data-testid={`show-otp-${r.id}`}>
+                            {t("show_handover_otp")}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <ReceiptForm benefit={r} action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", payload)} />
+                </div>
+              )}
+              {r.type === "delivery" && r.status === "in_progress" && r.volunteer_confirmed_delivery_at && !r.beneficiary_confirmed_at && (
+                <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2" data-testid={`confirm-delivery-${r.id}`}>
+                  <p className="text-xs font-medium text-emerald-900">{t("dual_confirm_delivery_prompt")}</p>
+                  <ReceiptForm benefit={r} action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", payload)} />
+                </div>
+              )}
               {r.type === "delivery" && ["accepted", "in_progress", "completed"].includes(r.status) && (
                 <div className="mt-6 pt-6 border-t border-gray-100">
                   <StatusTracker status={r.delivery_status ?? r.status} />

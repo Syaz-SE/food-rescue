@@ -142,12 +142,19 @@ class BenefitAndDonationMonitoringTest extends TestCase
         $this->requested('GET', '/notifications', [], $admin)->assertJsonPath('unread_count', 4);
         $this->assertDatabaseHas('requests', ['id' => $benefit, 'status' => 'cancelled']);
 
+        // Requirement 2.6: An expired donation cannot be edited directly.
         $this->requested('PUT', "/food/{$near->id}", [
             'title' => $near->title, 'description' => $near->description, 'location' => $near->location,
             'original_quantity' => 5, 'unit' => 'meal', 'expiry_datetime' => now()->addHours(2)->toIso8601String(),
+        ], $donorToken)->assertConflict();
+
+        // Editing expiry on an available, unreserved donation records expiration change history and bumps expiry_version.
+        $this->requested('PUT', "/food/{$edge->id}", [
+            'title' => $edge->title, 'description' => $edge->description, 'location' => $edge->location,
+            'original_quantity' => 5, 'unit' => 'meal', 'expiry_datetime' => now()->addHours(2)->toIso8601String(),
         ], $donorToken)->assertOk();
-        $this->requested('GET', "/admin/foods/{$near->id}", [], $admin)->assertOk()
-            ->assertJsonPath('expiration_changes.0.previous_expiry', '2026-11-12T13:00:00+00:00');
+        $this->requested('GET', "/admin/foods/{$edge->id}", [], $admin)->assertOk()
+            ->assertJsonPath('expiration_changes.0.previous_expiry', '2026-11-13T12:00:00+00:00');
         $this->artisan('donations:monitor-expiration')->assertSuccessful();
         $this->artisan('donations:monitor-expiration')->assertSuccessful();
         $this->assertDatabaseCount('donation_expiration_events', 6);

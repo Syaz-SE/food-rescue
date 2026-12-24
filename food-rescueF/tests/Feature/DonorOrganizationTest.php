@@ -297,7 +297,10 @@ class DonorOrganizationTest extends TestCase
         $admin = $this->login('admin@example.test', 'initial-admin-secret')->assertOk()->json('token');
         $url = '/admin/donors/'.$id;
         $status = self::ENDPOINT.'/status';
-        $food = ['title' => 'Fresh bread', 'description' => 'Bakery donation', 'quantity' => '7 loaves', 'location' => 'Main St'];
+        $food = [
+            'title' => 'Fresh bread', 'description' => 'Bakery donation', 'quantity' => '7 loaves',
+            'location' => 'Main St', 'expiry_datetime' => now()->addHours(12)->toIso8601String(),
+        ];
 
         $this->requested('GET', $status)->assertUnauthorized();
         $this->requested('POST', '/food', $food)->assertUnauthorized();

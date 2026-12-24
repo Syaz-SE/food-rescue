@@ -25,6 +25,8 @@ class Food extends Model
         'quantity',
         'price',
         'location',
+        'pickup_latitude',
+        'pickup_longitude',
         'image_url',
         'status',
         'category_id',
@@ -52,6 +54,8 @@ class Food extends Model
         'expiry_datetime' => 'datetime',
         'cancelled_at' => 'datetime',
         'storage_temp' => 'decimal:2',
+        'pickup_latitude' => 'decimal:6',
+        'pickup_longitude' => 'decimal:6',
     ];
 
     protected static function booted(): void
@@ -92,6 +96,11 @@ class Food extends Model
     public function recommendations()
     {
         return $this->hasMany(MatchingRecommendation::class, 'food_id');
+    }
+
+    public function cancellationRequests()
+    {
+        return $this->hasMany(DonationCancellationRequest::class, 'food_id');
     }
 
     public function expirationCondition(Carbon $at): string
@@ -164,9 +173,34 @@ class Food extends Model
             || $this->requests()->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['picked_up', 'in_delivery', 'delivered']))->exists();
     }
 
+    public function hasReservations(): bool
+    {
+        if ((float) $this->reserved_quantity > 0
+            || (float) $this->received_quantity > 0
+            || (float) $this->collected_quantity > 0) {
+            return true;
+        }
+        if ($this->original_quantity !== null && $this->remaining_quantity !== null
+            && (float) $this->remaining_quantity < (float) $this->original_quantity) {
+            return true;
+        }
+        if (isset($this->reserved_requests_count)) {
+            return (int) $this->reserved_requests_count > 0;
+        }
+
+        return $this->requests()->whereIn('status', ['accepted', 'in_progress', 'completed'])->exists();
+    }
+
     public function isEditable(): bool
     {
-        return $this->status !== 'cancelled' && !$this->hasStartedReceipt();
+        // Requirement 2.6: Editable ONLY when status is Available AND available quantity equals original (no reservations).
+        return $this->currentStatus(now()) === 'available' && !$this->hasReservations();
+    }
+
+    public function canDirectCancel(): bool
+    {
+        // Requirement 2.7: Donor may cancel directly ONLY when no portion has been reserved.
+        return !in_array($this->status, ['cancelled', 'completed'], true) && !$this->hasReservations();
     }
 
     public function isCancellable(): bool

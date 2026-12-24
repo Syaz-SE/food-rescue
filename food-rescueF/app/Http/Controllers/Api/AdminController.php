@@ -45,7 +45,10 @@ class AdminController extends Controller
 
     public function users()
     {
-        $items = User::where('role', '!=', 'admin')->latest()->get();
+        $items = User::with(['donorOrganization', 'beneficiary', 'volunteer'])
+            ->where('role', '!=', 'admin')
+            ->latest()
+            ->get();
         return UserResource::collection($items);
     }
 
@@ -64,7 +67,7 @@ class AdminController extends Controller
 
     public function foods()
     {
-        $items = Food::with('restaurant')->latest()->get();
+        $items = Food::with(['restaurant', 'category'])->latest()->get();
         return FoodResource::collection($items);
     }
 

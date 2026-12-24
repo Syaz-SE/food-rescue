@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\FoodResource;
+use App\Models\DonationCancellationRequest;
 use App\Models\Food;
 use App\Models\FoodCategory;
 use App\Models\FoodRequest;
+use App\Models\User;
+use App\Notifications\CancellationRequestSubmittedNotification;
 use App\Services\FoodAllocations;
 use App\Support\DonationQuantity;
 use Illuminate\Http\Request;
@@ -48,10 +51,11 @@ class FoodController extends Controller
         }
 
         if (($q = trim((string) $request->query('q', ''))) !== '') {
-            $query->where(function ($w) use ($q) {
-                $w->where('title', 'like', "%$q%")
-                  ->orWhere('description', 'like', "%$q%")
-                  ->orWhere('location', 'like', "%$q%");
+            $term = '%'.strtr(mb_strtolower($q), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $query->where(function ($w) use ($term) {
+                $w->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term])
+                  ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '!'", [$term])
+                  ->orWhereRaw("LOWER(location) LIKE ? ESCAPE '!'", [$term]);
             });
         }
 
@@ -62,10 +66,11 @@ class FoodController extends Controller
     public function mine(Request $request)
     {
         $at = now();
-        $query = Food::with(['restaurant', 'category'])
+        $query = Food::with(['restaurant', 'category', 'cancellationRequests'])
             ->withCount([
                 'requests',
                 'requests as pending_requests_count' => fn ($q) => $q->where('status', 'pending'),
+                'requests as reserved_requests_count' => fn ($q) => $q->whereIn('status', ['accepted', 'in_progress', 'completed']),
                 'requests as completed_requests_count' => fn ($q) => $q->where('status', 'completed'),
                 'requests as picked_up_deliveries_count' => fn ($q) => $q->whereHas('delivery', fn ($d) => $d->whereIn('status', ['picked_up', 'in_delivery', 'delivered'])),
                 'requests as active_picked_up_count' => fn ($q) => $q->whereIn('status', ['pending', ...FoodRequest::RESERVED])
@@ -74,10 +79,11 @@ class FoodController extends Controller
             ->where('user_id', $request->user()->id);
 
         if (($q = trim((string) $request->query('q', ''))) !== '') {
-            $query->where(function ($w) use ($q) {
-                $w->where('title', 'like', "%$q%")
-                    ->orWhere('description', 'like', "%$q%")
-                    ->orWhere('location', 'like', "%$q%");
+            $term = '%'.strtr(mb_strtolower($q), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $query->where(function ($w) use ($term) {
+                $w->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(location) LIKE ? ESCAPE '!'", [$term]);
             });
         }
         if ($categoryId = $request->query('category_id')) {
@@ -156,7 +162,8 @@ class FoodController extends Controller
             return response()->json(['detail' => 'Not your listing'], 403);
         }
         abort_if($food->status === 'cancelled', 409, 'A cancelled donation cannot be edited.');
-        abort_if($food->hasStartedReceipt(), 409, 'A donation cannot be edited after receipt has started.');
+        // Requirement 2.6: Direct editing is permitted ONLY when status is Available and no portion has been reserved.
+        abort_unless($food->isEditable(), 409, 'A donation can only be edited while its status is Available and no portion has been reserved.');
         $food->fill($this->validateInput($request, $food));
         $changedAmount = $food->isDirty(['original_quantity', 'unit'])
             || ($food->original_quantity === null && $food->isDirty('quantity'));
@@ -192,6 +199,8 @@ class FoodController extends Controller
             return response()->json(['detail' => 'Not your listing'], 403);
         }
         abort_if($food->status === 'completed', 409, 'A fully received donation cannot be cancelled.');
+        // Requirement 2.7: If any portion has been reserved, donor must submit a cancellation request to the administrator.
+        abort_if($food->hasReservations(), 409, 'Reserved donations cannot be cancelled directly. Submit a cancellation request to the administrator.');
         $active = $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED]);
         abort_if((clone $active)->whereHas('delivery', fn ($delivery) => $delivery->whereIn('status', ['picked_up', 'in_delivery']))->exists(),
             409, 'A picked-up delivery must be closed before cancelling the donation.');
@@ -206,6 +215,43 @@ class FoodController extends Controller
             'cancelled_at' => now(),
         ])->save();
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Requirement 2.7 Case 2: Submit a cancellation request to the administrator when a donation has reservations.
+     */
+    public function submitCancellationRequest(Request $request, int $id)
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $cancellationRequest = DB::transaction(function () use ($request, $id, $data) {
+            $food = Food::lockForUpdate()->findOrFail($id);
+            abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
+            abort_if(in_array($food->status, ['cancelled', 'completed'], true), 409, 'This donation is already finalized.');
+            abort_unless($food->hasReservations(), 409, 'Unreserved donations can be cancelled directly.');
+            abort_if(
+                DonationCancellationRequest::where('food_id', $food->id)->where('status', 'pending')->exists(),
+                409,
+                'A cancellation request is already pending administrator review.'
+            );
+
+            $cr = DonationCancellationRequest::create([
+                'food_id' => $food->id,
+                'donor_id' => $request->user()->id,
+                'reason' => trim($data['reason']),
+                'status' => 'pending',
+            ]);
+
+            $notification = new CancellationRequestSubmittedNotification($cr->load('food'));
+            User::where('role', 'admin')->where('is_deleted', false)
+                ->each(fn (User $admin) => $admin->notify($notification));
+
+            return $cr;
+        });
+
+        return response()->json($cancellationRequest->load('food'), 201);
     }
 
     public function restaurantStats(Request $request)
@@ -241,19 +287,39 @@ class FoodController extends Controller
             'quantity' => ['nullable', 'required_without:original_quantity', 'string', 'max:255'],
             'original_quantity' => ['nullable', 'required_with:unit', 'numeric', 'decimal:0,3', 'between:0.001,999999999.999'],
             'unit' => ['nullable', 'required_with:original_quantity', Rule::in(DonationQuantity::UNITS)],
+            'meal_equivalent' => ['nullable', 'numeric', 'decimal:0,3', 'between:0.001,999999999.999'],
             'category_id' => ['nullable', 'integer', 'exists:food_categories,category_id'],
             'prep_datetime' => ['nullable', 'date'],
-            'expiry_datetime' => ['nullable', 'date'],
+            'expiry_datetime' => $food === null ? ['required', 'date'] : ['nullable', 'date'],
             'storage_temp' => ['nullable', 'numeric', 'decimal:0,2', 'between:-999.99,999.99'],
             'price' => ['nullable', 'numeric', 'min:0'],
             'location' => ['required', 'string', 'max:255'],
-            'image_url' => ['nullable', 'string', 'max:1024'],
+            'pickup_latitude' => ['nullable', 'numeric', 'between:-90,90', 'decimal:0,6'],
+            'pickup_longitude' => ['nullable', 'numeric', 'between:-180,180', 'decimal:0,6'],
+            'image_url' => ['nullable', 'string', 'max:1024', function ($attribute, $value, $fail) {
+                if ($value === null || trim($value) === '') {
+                    return;
+                }
+                $trimmed = trim($value);
+                $isSafeHttp = filter_var($trimmed, FILTER_VALIDATE_URL) !== false
+                    && in_array(strtolower((string) parse_url($trimmed, PHP_URL_SCHEME)), ['http', 'https'], true);
+                $isSafeRelative = str_starts_with($trimmed, '/') && !str_starts_with($trimmed, '//');
+                if (!$isSafeHttp && !$isSafeRelative) {
+                    $fail('The image URL must be a valid http(s) URL or safe relative path.');
+                }
+            }],
         ]);
         if (isset($data['original_quantity'])) {
             $quantity = rtrim(rtrim(number_format((float) $data['original_quantity'], 3, '.', ''), '0'), '.');
             $data['quantity'] = $quantity.' '.$data['unit'];
         } else {
             $data = array_replace($data, DonationQuantity::fromText($data['quantity']) ?? ['original_quantity' => null, 'unit' => null]);
+        }
+        if ($data['unit'] === 'meal' && isset($data['original_quantity'])) {
+            // Ready-made meals: 1 meal serves two people, so meal equivalent equals original_quantity.
+            $data['meal_equivalent'] = (float) $data['original_quantity'];
+        } elseif (!isset($data['meal_equivalent']) && isset($data['original_quantity'], $data['unit'])) {
+            $data['meal_equivalent'] = DonationQuantity::mealEquivalent((float) $data['original_quantity'], $data['unit']);
         }
         $category = $data['category_id'] ?? (array_key_exists('category_id', $data) ? null : $food?->category_id);
         if ($category && FoodCategory::findOrFail($category)->meal_based

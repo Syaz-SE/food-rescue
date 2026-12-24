@@ -42,6 +42,9 @@ class FoodRequest extends Model
         'approved_by',
         'approved_at',
         'auto_approved',
+        'expected_collection_time',
+        'handover_verified_at',
+        'handover_verified_by',
     ];
 
     protected $casts = [
@@ -53,6 +56,8 @@ class FoodRequest extends Model
         'beneficiary_confirmed_at' => 'datetime',
         'conflict_resolved_at' => 'datetime',
         'approved_at' => 'datetime',
+        'expected_collection_time' => 'datetime',
+        'handover_verified_at' => 'datetime',
         'auto_approved' => 'boolean',
     ];
 
@@ -84,6 +89,49 @@ class FoodRequest extends Model
     public function conflictLogs()
     {
         return $this->hasMany(DualConfirmationConflictLog::class, 'request_id');
+    }
+
+    public function handoverOtps()
+    {
+        return $this->hasMany(HandoverOtp::class, 'request_id');
+    }
+
+    /**
+     * Unified 4-stage donor/platform tracking stage (Requirement 3.3):
+     * 1. reserved
+     * 2. received_from_donor
+     * 3. in_delivery
+     * 4. delivered_to_beneficiary
+     */
+    public function trackingStage(): string
+    {
+        if (in_array($this->status, ['pending', 'rejected', 'cancelled'], true)) {
+            return $this->status;
+        }
+        $delivery = $this->delivery;
+        if ($this->status === 'completed' || $delivery?->status === 'delivered') {
+            return 'delivered_to_beneficiary';
+        }
+        if ($this->type === 'delivery' && $delivery?->status === 'in_delivery') {
+            return 'in_delivery';
+        }
+        if ($this->handover_verified_at !== null || $delivery?->status === 'picked_up' || $this->volunteer_confirmed_pickup_at !== null) {
+            return 'received_from_donor';
+        }
+
+        return 'reserved';
+    }
+
+    public function trackingTimeline(): array
+    {
+        $delivery = $this->delivery;
+
+        return [
+            'reserved_at' => ($this->approved_at ?? (in_array($this->status, ['accepted', 'in_progress', 'completed'], true) ? $this->updated_at : null))?->toIso8601String(),
+            'received_from_donor_at' => ($this->handover_verified_at ?? $delivery?->picked_up_at ?? $this->volunteer_confirmed_pickup_at)?->toIso8601String(),
+            'in_delivery_at' => ($delivery?->status === 'in_delivery' ? $delivery->updated_at : ($delivery?->status === 'delivered' ? $delivery->picked_up_at : null))?->toIso8601String(),
+            'delivered_to_beneficiary_at' => ($delivery?->delivered_at ?? $this->beneficiary_confirmed_at ?? ($this->status === 'completed' ? $this->updated_at : null))?->toIso8601String(),
+        ];
     }
 
     public function detectConflictType(): ?string

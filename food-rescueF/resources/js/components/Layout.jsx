@@ -16,26 +16,28 @@ export function Topbar() {
   const userId = user?.id;
   const isAdmin = user?.role === "admin";
 
+  const loadNotifications = () => {
+    if (!userId) return;
+    notificationRequest.current?.abort();
+    const request = new AbortController();
+    notificationRequest.current = request;
+    api.get("/notifications", { signal: request.signal })
+      .then(({ data }) => {
+        if (request.signal.aborted) return;
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unread_count || 0);
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (!userId) {
       setNotifications([]);
       setUnreadCount(0);
       return;
     }
-    const load = () => {
-      notificationRequest.current?.abort();
-      const request = new AbortController();
-      notificationRequest.current = request;
-      api.get("/notifications", { signal: request.signal })
-        .then(({ data }) => {
-          if (request.signal.aborted) return;
-          setNotifications(data.notifications || []);
-          setUnreadCount(data.unread_count || 0);
-        })
-        .catch(() => {});
-    };
-    load();
-    const timer = isAdmin ? window.setInterval(() => { if (!document.hidden) load(); }, 30000) : null;
+    loadNotifications();
+    const timer = isAdmin ? window.setInterval(() => { if (!document.hidden) loadNotifications(); }, 30000) : null;
     return () => {
       notificationRequest.current?.abort();
       if (timer !== null) window.clearInterval(timer);
@@ -109,7 +111,11 @@ export function Topbar() {
             <>
               <div className="relative">
                 <button
-                  onClick={() => setNotifOpen((o) => !o)}
+                  onClick={() => {
+                    const next = !notifOpen;
+                    setNotifOpen(next);
+                    if (next) loadNotifications();
+                  }}
                   className="relative inline-flex items-center justify-center p-2 rounded-xl text-gray-600 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                   data-testid="nav-notifications"
                   aria-label={t("notifications")}
@@ -157,7 +163,7 @@ export function Topbar() {
                             <p className="text-xs text-gray-800 leading-relaxed">
                               {lang === "ar" ? n.data?.message_ar : n.data?.message_en || n.data?.message_ar}
                             </p>
-                            {n.data?.food_id && <p className="mt-1 text-xs text-gray-600">
+                            {n.data?.food_id && n.data?.status && <p className="mt-1 text-xs text-gray-600">
                               {t("food_state_" + n.data.status)} · {t("donation_remaining_quantity")} {n.data.remaining_quantity ?? "—"}
                               {n.data.unit && " " + t("donation_unit_" + n.data.unit)}
                             </p>}

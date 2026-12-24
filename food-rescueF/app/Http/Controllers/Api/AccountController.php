@@ -113,9 +113,13 @@ class AccountController extends Controller
         $expiresAt = now()->addMinutes(10);
 
         DB::transaction(function () use ($user, $data, $code, $expiresAt) {
-            PhoneChangeOtp::where('user_id', $user->id)
+            // Delete by primary key only when stale rows exist to avoid InnoDB supremum gap-lock deadlocks.
+            $staleIds = PhoneChangeOtp::where('user_id', $user->id)
                 ->whereNull('verified_at')
-                ->delete();
+                ->pluck('id');
+            if ($staleIds->isNotEmpty()) {
+                PhoneChangeOtp::whereIn('id', $staleIds)->delete();
+            }
 
             PhoneChangeOtp::create([
                 'user_id' => $user->id,
@@ -124,7 +128,7 @@ class AccountController extends Controller
                 'attempts' => 0,
                 'expires_at' => $expiresAt,
             ]);
-        });
+        }, 3);
 
         $user->notify(new PhoneChangeOtpNotification($data['new_phone'], $code));
 
@@ -165,22 +169,22 @@ class AccountController extends Controller
                 ->first();
 
             if (!$otp || $otp->expires_at->isPast()) {
-                $error = ['code' => 'The verification code is invalid or has expired.'];
+                $error = ['code' => ['The verification code is invalid or has expired.']];
                 return null;
             }
             if ($otp->attempts >= 5) {
-                $error = ['code' => 'Too many invalid attempts. Request a new code.'];
+                $error = ['code' => ['Too many invalid attempts. Request a new code.']];
                 return null;
             }
             if (!Hash::check($data['code'], $otp->code_hash)) {
                 // Commit the attempt increment instead of rolling it back so brute-force lockout is enforced.
                 $otp->increment('attempts');
-                $error = ['code' => 'The verification code is incorrect.'];
+                $error = ['code' => ['The verification code is incorrect.']];
                 return null;
             }
 
             if (User::where('phone', $data['new_phone'])->where('id', '!=', $account->id)->exists()) {
-                $error = ['new_phone' => __('validation.unique', ['attribute' => 'phone'])];
+                $error = ['new_phone' => [__('validation.unique', ['attribute' => 'phone'])]];
                 return null;
             }
 
@@ -198,7 +202,12 @@ class AccountController extends Controller
         });
 
         if ($error !== null) {
-            throw ValidationException::withMessages($error);
+            // Return 422 response directly (instead of throwing) so EnsureDonorIsActive's outer DB::transaction commits attempt increments.
+            $firstMessage = collect($error)->flatten()->first() ?? 'Verification failed.';
+            return response()->json([
+                'message' => $firstMessage,
+                'errors' => $error,
+            ], 422);
         }
 
         return new UserResource($updated);

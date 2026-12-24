@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, MapPin, Clock, Package } from "lucide-react";
-import { DashboardLayout } from "../components/Layout";
+import { DashboardLayout, roleHome } from "../components/Layout";
 import { StatusBadge } from "../components/Status";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
@@ -14,14 +14,34 @@ export default function FoodDetails() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [food, setFood] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
   const [type, setType] = useState("pickup");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [expectedCollectionTime, setExpectedCollectionTime] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.get(`/food/${id}`).then(({ data }) => setFood(data)).catch(() => toast.error("Not found"));
+    const controller = new AbortController();
+    setLoading(true);
+    setNotFound(false);
+    api.get(`/food/${id}`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setFood(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setFood(null);
+          setNotFound(true);
+          toast.error(t("no_data"));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [id]);
 
   const request = async () => {
@@ -34,8 +54,14 @@ export default function FoodDetails() {
     }
     setBusy(true);
     try {
-      await api.post("/requests", { food_id: id, type, delivery_address: type === "delivery" ? address : null, notes,
-        requested_quantity: quantity === "" ? null : quantity });
+      await api.post("/requests", {
+        food_id: id,
+        type,
+        delivery_address: type === "delivery" ? address : null,
+        notes,
+        requested_quantity: quantity === "" ? null : quantity,
+        expected_collection_time: expectedCollectionTime ? new Date(expectedCollectionTime).toISOString() : null,
+      });
       toast.success("Request sent!");
       navigate("/my-requests");
     } catch (err) {
@@ -45,7 +71,7 @@ export default function FoodDetails() {
     }
   };
 
-  if (!food) {
+  if (loading) {
     return (
       <DashboardLayout role={user?.role || "beneficiary"}>
         <div className="py-20 text-center text-gray-400">Loading...</div>
@@ -53,9 +79,22 @@ export default function FoodDetails() {
     );
   }
 
+  if (notFound || !food) {
+    return (
+      <DashboardLayout role={user?.role || "beneficiary"}>
+        <div className="py-20 text-center space-y-4">
+          <p className="text-gray-500">{t("no_data")}</p>
+          <Link to={roleHome(user?.role)} className="inline-flex items-center gap-2 text-rose-600 hover:underline text-sm font-medium">
+            <ArrowLeft size={16} className="rtl:rotate-180" /> {t("back")}
+          </Link>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   return (
     <DashboardLayout role={user?.role || "beneficiary"}>
-      <Link to="/browse" className="inline-flex items-center gap-2 text-gray-500 hover:text-rose-600 text-sm mb-6" data-testid="back-link">
+      <Link to={roleHome(user?.role)} className="inline-flex items-center gap-2 text-gray-500 hover:text-rose-600 text-sm mb-6" data-testid="back-link">
         <ArrowLeft size={16} className="rtl:rotate-180" /> {t("back")}
       </Link>
       <div className="grid lg:grid-cols-2 gap-10">
@@ -124,6 +163,16 @@ export default function FoodDetails() {
                   />
                 </div>
               )}
+              <div className="mt-4">
+                <label className="text-sm font-medium text-gray-700 mb-1.5 block">{t("expected_collection_time")}</label>
+                <input
+                  type="datetime-local"
+                  value={expectedCollectionTime}
+                  onChange={(e) => setExpectedCollectionTime(e.target.value)}
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
+                  data-testid="req-expected-time"
+                />
+              </div>
               <div className="mt-4">
                 <label className="text-sm font-medium text-gray-700 mb-1.5 block">{t("notes")}</label>
                 <input

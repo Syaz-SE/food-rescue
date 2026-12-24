@@ -114,6 +114,13 @@ export function AdminVolunteers() {
             </table>
           </div>
         )}
+        {result?.last_page > 1 && (
+          <nav aria-label={t("admin_volunteers")} className="flex items-center gap-3 text-sm">
+            <button type="button" disabled={page <= 1} className={button} onClick={() => setPage(page - 1)}>{t("donor_previous")}</button>
+            <span>{page} / {result.last_page}</span>
+            <button type="button" disabled={page >= result.last_page} className={button} onClick={() => setPage(page + 1)}>{t("donor_next")}</button>
+          </nav>
+        )}
       </div>
     </DashboardLayout>
   );
@@ -138,7 +145,12 @@ export function AdminVolunteerDetails() {
   }, [url, attempt]);
 
   const toggleActivation = async (active) => {
-    const reason = active ? null : window.prompt(t("donor_reason")) || "Suspended by admin";
+    let reason = null;
+    if (!active) {
+      const entered = window.prompt(t("donor_reason"));
+      if (entered === null || !entered.trim()) return;
+      reason = entered.trim();
+    }
     try {
       const { data } = await api.patch(`${url}/activation`, { active, reason });
       setRecord(data);

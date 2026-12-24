@@ -274,7 +274,7 @@ class ComprehensiveQaWorkflowsTest extends TestCase
 
     public function test_new_migrations_rollback_and_reapply_cleanly(): void
     {
-        $this->artisan('migrate:rollback', ['--step' => 2])->assertSuccessful();
+        $this->artisan('migrate:rollback', ['--step' => 3])->assertSuccessful();
         $this->artisan('migrate')->assertSuccessful();
     }
 }

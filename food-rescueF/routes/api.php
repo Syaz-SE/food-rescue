@@ -49,8 +49,8 @@ Route::get('/terms/current', [TermsController::class, 'current']);
 Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::patch('/auth/me', [AccountController::class, 'update']);
-    Route::post('/auth/phone/request-otp', [AccountController::class, 'requestPhoneChangeOtp'])->middleware('throttle:5,1');
-    Route::post('/auth/phone/verify-otp', [AccountController::class, 'verifyPhoneChangeOtp'])->middleware('throttle:10,1');
+    Route::post('/auth/phone/request-otp', [AccountController::class, 'requestPhoneChangeOtp'])->middleware('throttle:5,1,phone-otp-request');
+    Route::post('/auth/phone/verify-otp', [AccountController::class, 'verifyPhoneChangeOtp'])->middleware('throttle:10,1,phone-otp-verify');
     Route::put('/auth/password', [AccountController::class, 'changePassword']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
 
@@ -61,6 +61,8 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::post('/requests/{id}/report-conflict', [RequestController::class, 'reportConflict'])->whereNumber('id');
+    Route::get('/requests/{id}/handover-otp', [RequestController::class, 'handoverOtp'])
+        ->whereNumber('id')->middleware(['terms.accepted', 'throttle:30,1,handover-otp-view']);
 
     // Private organization details in the donor's personal account.
     Route::middleware('role:restaurant')->prefix('donor/organization')->group(function () {
@@ -77,11 +79,14 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::post('/food', [FoodController::class, 'store']);
         Route::put('/food/{id}', [FoodController::class, 'update']);
         Route::delete('/food/{id}', [FoodController::class, 'destroy']);
+        Route::post('/food/{id}/cancellation-request', [FoodController::class, 'submitCancellationRequest'])->whereNumber('id');
         Route::get('/stats/restaurant', [FoodController::class, 'restaurantStats']);
         Route::get('/requests/restaurant', [RequestController::class, 'forRestaurant']);
         Route::patch('/requests/{id}/accept', [RequestController::class, 'accept']);
         Route::patch('/requests/{id}/reject', [RequestController::class, 'reject']);
         Route::patch('/requests/{id}/donor-confirm-handoff', [RequestController::class, 'donorConfirmHandoff'])->whereNumber('id');
+        Route::post('/requests/{id}/confirm-handover-otp', [RequestController::class, 'confirmHandoverOtp'])
+            ->whereNumber('id')->middleware('throttle:10,1,handover-otp-verify');
         Route::patch('/requests/{id}/donor-cancel', [RequestController::class, 'cancel'])->whereNumber('id');
     });
 
@@ -141,6 +146,8 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/foods/monitor', [AdminFoodMonitoringController::class, 'foods']);
         Route::get('/foods/{id}', [AdminFoodMonitoringController::class, 'food'])->whereNumber('id');
         Route::post('/foods/{id}/cancel', [AdminFoodMonitoringController::class, 'cancelFood'])->whereNumber('id');
+        Route::get('/cancellation-requests', [AdminFoodMonitoringController::class, 'cancellationRequests']);
+        Route::patch('/cancellation-requests/{id}/review', [AdminFoodMonitoringController::class, 'reviewCancellationRequest'])->whereNumber('id');
         Route::get('/requests/monitor', [AdminFoodMonitoringController::class, 'requests']);
         Route::get('/requests/{id}', [AdminFoodMonitoringController::class, 'benefit'])->whereNumber('id');
         Route::patch('/requests/{id}/accept', [AdminMatchingController::class, 'acceptRequest'])->whereNumber('id');

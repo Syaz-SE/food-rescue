@@ -41,6 +41,11 @@ class Beneficiary extends Model
 
     protected $hidden = ['national_id', 'identity_front_path', 'identity_back_path', 'registration_document_path', 'official_letter_path'];
 
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
     public function reviewStatus(): string
     {
         return $this->review_status ?? (in_array($this->beneficiary_type, self::INSTITUTIONS, true) ? self::INCOMPLETE : self::LEGACY);

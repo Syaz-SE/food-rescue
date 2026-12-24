@@ -18,10 +18,20 @@ export default function VolunteerDashboard({ tab = "available" }) {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [togglingAvail, setTogglingAvail] = useState(false);
+  const [handoverOtps, setHandoverOtps] = useState({});
+
+  const revealOtp = async (requestId) => {
+    try {
+      const { data } = await api.get(`/requests/${requestId}/handover-otp`);
+      setHandoverOtps((prev) => ({ ...prev, [requestId]: data }));
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || err.message);
+    }
+  };
 
   const availability = user?.profile?.availability_status ?? "available";
 
-  const load = async () => {
+  const load = async (signal) => {
     setLoading(true);
     try {
       const availParams = q.trim() ? { q: q.trim() } : {};
@@ -29,19 +39,28 @@ export default function VolunteerDashboard({ tab = "available" }) {
       if (q.trim()) mineParams.q = q.trim();
       if (status) mineParams.status = status;
       const [a, m] = await Promise.all([
-        api.get("/deliveries/available", { params: availParams }),
-        api.get("/deliveries/mine", { params: mineParams }),
+        api.get("/deliveries/available", { params: availParams, signal }),
+        api.get("/deliveries/mine", { params: mineParams, signal }),
       ]);
+      if (signal?.aborted) return;
       setAvail(a.data);
       setMine(m.data);
+    } catch (err) {
+      if (!signal?.aborted) {
+        toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_load_failed"));
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    const timer = window.setTimeout(load, 180);
-    return () => window.clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => load(controller.signal), 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
     // eslint-disable-next-line
   }, [q, status, tab]);
 
@@ -209,6 +228,11 @@ export default function VolunteerDashboard({ tab = "available" }) {
                   )}
                   {r.status === "on_the_way" && (
                     <>
+                      <button type="button" onClick={() => revealOtp(r.request_id)}
+                        className="px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-medium"
+                        data-testid={`vol-show-otp-${r.request_id}`}>
+                        {t("show_handover_otp")}
+                      </button>
                       <button onClick={() => updateStatus(r.id, "picked_up")} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`picked-${r.id}`}>
                         {t("mark_picked_up")}
                       </button>
@@ -224,6 +248,15 @@ export default function VolunteerDashboard({ tab = "available" }) {
                   )}
                 </div>
               </div>
+              {r.status === "on_the_way" && handoverOtps[r.request_id] && (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <span className="font-medium">{t("handover_otp_label")}: </span>
+                  <code className="text-lg font-bold tracking-widest bg-white px-2.5 py-0.5 rounded-lg border border-amber-300" data-testid={`vol-handover-otp-${r.request_id}`}>
+                    {handoverOtps[r.request_id].code}
+                  </code>
+                  <span className="block text-xs text-amber-800 mt-1">{t("handover_otp_show_donor")}</span>
+                </div>
+              )}
               {["picked_up", "in_delivery"].includes(r.status) && r.request && (
                 <div className="mt-3">
                   <ReceiptForm benefit={r.request} action={t("mark_delivered")}

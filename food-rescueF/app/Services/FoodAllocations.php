@@ -32,6 +32,7 @@ class FoodAllocations
         }
         $request->update(['status' => 'cancelled']);
         $request->deliveries()->whereIn('status', Delivery::ACTIVE_STATUSES)->update(['status' => 'cancelled']);
+        $request->handoverOtps()->whereNull('verified_at')->delete();
     }
 
     public function recordCollection(Food $food, FoodRequest $request): void

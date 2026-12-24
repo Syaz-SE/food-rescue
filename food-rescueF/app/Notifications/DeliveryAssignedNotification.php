@@ -27,7 +27,7 @@ class DeliveryAssignedNotification extends Notification
             'delivery_id' => $this->delivery->id,
             'request_id' => $this->delivery->request_id,
             'reason' => $this->reason,
-            'action_url' => $this->event === 'declined' ? '/admin/deliveries' : '/volunteer/mine',
+            'action_url' => $this->event === 'assigned' ? '/volunteer/mine' : '/admin/deliveries',
             'message_ar' => match ($this->event) {
                 'declined' => "اعتذر المتطوع عن مهمة التوصيل #{$this->delivery->id} (الطلب #{$this->delivery->request_id})." . ($this->reason ? " السبب: {$this->reason}" : ''),
                 'accepted' => "قبل المتطوع مهمة التوصيل #{$this->delivery->id} للطلب #{$this->delivery->request_id}.",

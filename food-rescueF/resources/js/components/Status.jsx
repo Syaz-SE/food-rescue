@@ -119,3 +119,44 @@ export function PickupTracker({ status }) {
     </div>
   );
 }
+
+/**
+ * Unified 4-Stage Donor Request & Delivery Tracker (Requirement 3.3):
+ * 1. Reserved -> 2. Food received from donor -> 3. In delivery -> 4. Food delivered to beneficiary
+ */
+export function FourStageTracker({ stage, collectionMethod = "delivery" }) {
+  const { t } = useLang();
+  const allSteps = [
+    { key: "reserved", labelKey: "stage_reserved" },
+    { key: "received_from_donor", labelKey: "stage_received_from_donor" },
+    { key: "in_delivery", labelKey: "stage_in_delivery" },
+    { key: "delivered_to_beneficiary", labelKey: "stage_delivered_to_beneficiary" },
+  ];
+  const steps = collectionMethod === "pickup"
+    ? allSteps.filter((s) => s.key !== "in_delivery")
+    : allSteps;
+  const idx = steps.findIndex((s) => s.key === stage);
+  return (
+    <div className="flex items-center gap-2 w-full" data-testid="four-stage-tracker">
+      {steps.map((s, i) => (
+        <React.Fragment key={s.key}>
+          <div className="flex flex-col items-center gap-1 flex-1">
+            <div
+              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold ${
+                i <= idx ? "bg-rose-500 text-white" : "bg-gray-200 text-gray-500"
+              }`}
+            >
+              {i + 1}
+            </div>
+            <span className={`text-[11px] text-center leading-tight ${i <= idx ? "text-gray-900 font-medium" : "text-gray-400"}`}>
+              {t(s.labelKey)}
+            </span>
+          </div>
+          {i < steps.length - 1 && (
+            <div className={`h-0.5 flex-1 ${i < idx ? "bg-rose-500" : "bg-gray-200"}`} />
+          )}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}

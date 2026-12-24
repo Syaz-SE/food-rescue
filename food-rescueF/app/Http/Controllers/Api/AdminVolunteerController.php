@@ -53,8 +53,15 @@ class AdminVolunteerController extends Controller
             $users->whereHas('volunteer', fn (Builder $v) => $v->where('availability_status', $filters['availability_status']));
         }
 
-        $page = $users->latest()->orderByDesc('id')->paginate(25)
-            ->through(fn (User $user) => $this->summary($user));
+        $paginator = $users->latest()->orderByDesc('id')->paginate(25);
+        $ids = $paginator->getCollection()->pluck('id')->all();
+        $deliveriesByVol = empty($ids)
+            ? collect()
+            : Delivery::whereIn('volunteer_id', $ids)->get()->groupBy('volunteer_id');
+
+        $page = $paginator->through(
+            fn (User $user) => $this->summary($user, $this->computePerformance($deliveriesByVol->get($user->id, collect())))
+        );
 
         return $this->privateJson($page->toArray());
     }
@@ -63,7 +70,8 @@ class AdminVolunteerController extends Controller
     {
         $user = $this->volunteers()->findOrFail($id);
         $profile = $user->volunteer;
-        $summary = $this->summary($user);
+        $perf = $this->performance($user->id);
+        $summary = $this->summary($user, $perf);
         $summary['registration']['reason'] = $profile?->status_reason;
 
         $deliveries = Delivery::with(['request.food.restaurant', 'request.beneficiary'])
@@ -83,7 +91,7 @@ class AdminVolunteerController extends Controller
                 'reviewed_at',
             ]),
             'documents' => $profile ? $service->documents($profile) : [],
-            'performance' => $this->performance($user->id),
+            'performance' => $perf,
             'recent_deliveries' => DeliveryResource::collection($deliveries)->resolve(),
         ]);
     }
@@ -121,9 +129,11 @@ class AdminVolunteerController extends Controller
         DB::transaction(function () use ($id, $active, $data) {
             $user = User::where('role', 'volunteer')->whereKey($id)->lockForUpdate()->firstOrFail();
             abort_if($user->volunteer?->blocksAccess(), 409, 'Volunteer registration must be approved before changing activation.');
-            $user->update(['is_deleted' => !$active]);
-            $user->tokens()->delete();
-            $user->notify(new AccountStatusNotification($active ? 'reactivated' : 'suspended', $data['reason'] ?? null));
+            if ($user->is_deleted === $active) {
+                $user->update(['is_deleted' => !$active]);
+                $user->tokens()->delete();
+                $user->notify(new AccountStatusNotification($active ? 'reactivated' : 'suspended', $data['reason'] ?? null));
+            }
         });
 
         return $this->show($id, $service);
@@ -134,14 +144,14 @@ class AdminVolunteerController extends Controller
         return User::withTrashed()->where('role', 'volunteer')->with('volunteer');
     }
 
-    private function summary(User $user): array
+    private function summary(User $user, ?array $perf = null): array
     {
         $profile = $user->volunteer;
         $registration = ($profile ?? new Volunteer)->registration();
         unset($registration['reason']);
         $allowed = !$user->is_deleted && !$user->trashed();
         $registration['is_active'] = $allowed && !$profile?->blocksAccess();
-        $perf = $this->performance($user->id);
+        $perf ??= $this->performance($user->id);
 
         return [
             'id' => $user->id,
@@ -163,7 +173,11 @@ class AdminVolunteerController extends Controller
 
     public function performance(int $volunteerUserId): array
     {
-        $deliveries = Delivery::where('volunteer_id', $volunteerUserId)->get();
+        return $this->computePerformance(Delivery::where('volunteer_id', $volunteerUserId)->get());
+    }
+
+    private function computePerformance($deliveries): array
+    {
         $active = $deliveries->whereIn('status', ['awaiting_acceptance', 'on_the_way', 'picked_up', 'in_delivery'])->count();
         $completed = $deliveries->where('status', 'delivered');
         $declined = $deliveries->where('status', 'declined')->count();

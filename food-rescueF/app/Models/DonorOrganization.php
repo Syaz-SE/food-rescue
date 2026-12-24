@@ -59,6 +59,11 @@ class DonorOrganization extends Model
         return $this->is_verified && $this->is_active;
     }
 
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
     public function foods()
     {
         return $this->hasMany(Food::class, 'user_id', 'user_id');

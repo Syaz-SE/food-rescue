@@ -45,10 +45,10 @@ function App() {
             <Route path="/food/:id" element={<Protected><FoodDetails /></Protected>} />
             <Route path="/my-requests" element={<Protected roles={["beneficiary"]}><MyRequests /></Protected>} />
 
-            <Route path="/restaurant" element={<Protected roles={["restaurant"]} allowOutdatedTerms><RestaurantDashboard tab="overview" /></Protected>} />
+            <Route path="/restaurant" element={<Protected roles={["restaurant"]}><RestaurantDashboard tab="overview" /></Protected>} />
             <Route path="/restaurant/registration" element={<Protected roles={["restaurant"]} allowOutdatedTerms><DonorRegistration /></Protected>} />
-            <Route path="/restaurant/listings" element={<Protected roles={["restaurant"]} allowOutdatedTerms><RestaurantDashboard tab="listings" /></Protected>} />
-            <Route path="/restaurant/requests" element={<Protected roles={["restaurant"]} allowOutdatedTerms><RestaurantDashboard tab="requests" /></Protected>} />
+            <Route path="/restaurant/listings" element={<Protected roles={["restaurant"]}><RestaurantDashboard tab="listings" /></Protected>} />
+            <Route path="/restaurant/requests" element={<Protected roles={["restaurant"]}><RestaurantDashboard tab="requests" /></Protected>} />
 
             <Route path="/volunteer" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="available" /></Protected>} />
             <Route path="/volunteer/mine" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="mine" /></Protected>} />

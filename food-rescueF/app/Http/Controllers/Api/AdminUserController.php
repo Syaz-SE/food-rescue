@@ -144,8 +144,9 @@ class AdminUserController extends Controller
 
                 return $user->fresh();
             });
-        } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['email' => __('validation.unique', ['attribute' => 'email'])]);
+        } catch (UniqueConstraintViolationException $exception) {
+            $field = str_contains(strtolower($exception->getMessage()), 'phone') ? 'phone_number' : 'email';
+            throw ValidationException::withMessages([$field => __('validation.unique', ['attribute' => $field])]);
         }
 
         return $this->details($user, $organizations);

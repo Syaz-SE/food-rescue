@@ -96,7 +96,7 @@ export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUn
           <Filter label={t("status")}>
             <select name="status" className={input} value={filters.status} onChange={(event) => change("status", event.target.value)}>
               <option value="">{t("donor_all_statuses")}</option>
-              {catalog?.statuses.map((status) => <option key={status} value={status}>{t(status)}</option>)}
+              {catalog?.statuses.map((status) => <option key={status} value={status}>{t("food_state_" + status)}</option>)}
             </select>
           </Filter>
           <Filter label={t("donation_category")}>

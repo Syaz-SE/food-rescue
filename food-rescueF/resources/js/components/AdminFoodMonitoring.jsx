@@ -25,6 +25,7 @@ export default function AdminFoodMonitoring({ donations }) {
   const [cancelScope, setCancelScope] = useState("all");
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [cancelRequests, setCancelRequests] = useState([]);
   const endpoint = donations ? "/admin/foods" : "/admin/requests";
   const selected = params.get(donations ? "food" : "request");
   const invalid = filters.from && filters.to && filters.from > filters.to;
@@ -47,6 +48,33 @@ export default function AdminFoodMonitoring({ donations }) {
     }, 180);
     return () => { request.abort(); window.clearTimeout(timer); };
   }, [endpoint, filters, page, tick, invalid, t]);
+
+  useEffect(() => {
+    if (!donations) return;
+    const req = new AbortController();
+    api.get("/admin/cancellation-requests", { params: { status: "pending" }, signal: req.signal })
+      .then(({ data }) => { if (!req.signal.aborted) setCancelRequests(data.data || []); })
+      .catch(() => {});
+    return () => req.abort();
+  }, [donations, tick]);
+
+  const handleReviewCancellationRequest = async (id, decision) => {
+    let reason = "";
+    if (decision === "reject") {
+      reason = window.prompt(t("donor_reason")) || "";
+      if (!reason.trim()) return;
+    }
+    try {
+      await api.patch(`/admin/cancellation-requests/${id}/review`, {
+        decision,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      });
+      toast.success(t("benefit_updated"));
+      setTick((v) => v + 1);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_action_failed"));
+    }
+  };
 
   useEffect(() => {
     if (!selected) return;
@@ -143,6 +171,35 @@ export default function AdminFoodMonitoring({ donations }) {
   const detailOpen = detail && String(detail.id) === selected;
   return (
     <div className="space-y-5">
+      {donations && cancelRequests.length > 0 && (
+        <section className={panel + " border-amber-200 bg-amber-50/40 space-y-3"} data-testid="admin-cancellation-requests">
+          <h2 className="font-semibold text-amber-950">{t("pending_cancellation_requests")} ({cancelRequests.length})</h2>
+          <div className="space-y-2">
+            {cancelRequests.map((cr) => (
+              <div key={cr.id} className="rounded-xl border border-amber-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm">
+                  <div className="font-medium text-gray-900">#{cr.food_id} · {cr.food_title} ({cr.donor_name})</div>
+                  <div className="text-xs text-gray-600 mt-0.5">{t("cancellation_reason")}: {cr.reason}</div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => handleReviewCancellationRequest(cr.id, "approve_available_only")}
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">
+                    {t("cancel_scope_available_only")}
+                  </button>
+                  <button type="button" onClick={() => handleReviewCancellationRequest(cr.id, "approve_all")}
+                    className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700">
+                    {t("cancel_scope_all")}
+                  </button>
+                  <button type="button" onClick={() => handleReviewCancellationRequest(cr.id, "reject")}
+                    className={button}>
+                    {t("reject")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {selected && (
         <section className={panel + " space-y-3"} aria-labelledby="monitor-detail-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -164,8 +221,8 @@ export default function AdminFoodMonitoring({ donations }) {
                   <Entry label={t("notes")} value={detail.notes} />
                   <Entry label={t("volunteer")} value={detail.volunteer_name} />
                   <Entry label={t("deliveries")} value={detail.delivery_id && <span>#{detail.delivery_id} · <StatusBadge status={detail.delivery_status} /> · {date(detail.delivery_updated_at)}</span>} />
-                  <Entry label={t("restaurant")} value={detail.donation.donor_name} />
-                  <Entry label={t("donation_pickup_address")} value={detail.donation.location} />
+                  <Entry label={t("restaurant")} value={detail.donation?.donor_name} />
+                  <Entry label={t("donation_pickup_address")} value={detail.donation?.location} />
                   <Link className={link} to={"/admin/foods?food=" + detail.food_id}>{t("admin_foods")} · #{detail.food_id}</Link>
                   <Link className={link} to="/admin/matching">{t("admin_matching")}</Link>
                 </>}
@@ -198,7 +255,7 @@ export default function AdminFoodMonitoring({ donations }) {
                   </button>
                 </form>
               )}
-              {donations && detail.expiration_changes.length > 0 && <div className="space-y-2 border-t border-gray-100 pt-3 text-sm">
+              {donations && detail.expiration_changes?.length > 0 && <div className="space-y-2 border-t border-gray-100 pt-3 text-sm">
                 <h3 className="font-medium">{t("expiration_history")}</h3>
                 {detail.expiration_changes.map((change) => <p key={change.id}>{date(change.previous_expiry)} → {date(change.new_expiry)} · {date(change.created_at)}</p>)}
               </div>}

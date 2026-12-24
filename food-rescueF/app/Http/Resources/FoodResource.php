@@ -34,14 +34,27 @@ class FoodResource extends JsonResource
             'storage_temp' => $this->storage_temp,
             'price' => (float) $this->price,
             'location' => $this->location,
+            'pickup_latitude' => $this->pickup_latitude !== null ? (float) $this->pickup_latitude : null,
+            'pickup_longitude' => $this->pickup_longitude !== null ? (float) $this->pickup_longitude : null,
             'image_url' => $this->image_url,
             'status' => $this->resource->currentStatus($at),
             'expiration_condition' => $this->resource->expirationCondition($at),
             'seconds_until_expiry' => $this->expiry_datetime === null ? null : $this->expiry_datetime->getTimestamp() - $at->getTimestamp(),
             'cancellation_reason' => $this->cancellation_reason,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
-            'can_edit' => $this->when(isset($this->completed_requests_count), fn () => $this->resource->isEditable()),
+            'can_edit' => $this->when(isset($this->reserved_requests_count) || isset($this->completed_requests_count), fn () => $this->resource->isEditable()),
             'can_cancel' => $this->when(isset($this->active_picked_up_count), fn () => $this->resource->isCancellable()),
+            'can_direct_cancel' => $this->when(isset($this->reserved_requests_count) || isset($this->active_picked_up_count), fn () => $this->resource->canDirectCancel()),
+            'pending_cancellation_request' => $this->whenLoaded('cancellationRequests', function () {
+                $pending = $this->cancellationRequests->firstWhere('status', 'pending');
+
+                return $pending ? [
+                    'id' => $pending->id,
+                    'reason' => $pending->reason,
+                    'status' => $pending->status,
+                    'created_at' => $pending->created_at?->toIso8601String(),
+                ] : null;
+            }),
             'requests_count' => $this->when(isset($this->requests_count), fn () => (int) $this->requests_count),
             'pending_requests_count' => $this->when(isset($this->pending_requests_count), fn () => (int) $this->pending_requests_count),
             'restaurant_id' => $this->user_id,

@@ -11,6 +11,7 @@ use App\Models\FoodRequest;
 use App\Models\User;
 use App\Notifications\DeliveryAssignedNotification;
 use App\Services\FoodAllocations;
+use App\Services\HandoverOtpService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -61,7 +62,7 @@ class DeliveryController extends Controller
         return DeliveryResource::collection($query->latest()->get());
     }
 
-    public function accept(Request $request, int $requestId)
+    public function accept(Request $request, int $requestId, HandoverOtpService $otpService)
     {
         $foodId = FoodRequest::findOrFail($requestId)->food_id;
         $delivery = DB::transaction(function () use ($request, $requestId, $foodId) {
@@ -81,10 +82,12 @@ class DeliveryController extends Controller
             return $delivery;
         }, 3);
 
+        $otpService->issueForRequest($delivery->request->fresh());
+
         return new DeliveryResource($delivery->load(self::RELATIONS));
     }
 
-    public function acceptAssignment(Request $request, int $deliveryId)
+    public function acceptAssignment(Request $request, int $deliveryId, HandoverOtpService $otpService)
     {
         $initial = Delivery::with('request')->findOrFail($deliveryId);
         $delivery = DB::transaction(function () use ($request, $initial) {
@@ -106,6 +109,8 @@ class DeliveryController extends Controller
 
             return $delivery;
         }, 3);
+
+        $otpService->issueForRequest($delivery->request->fresh());
 
         return new DeliveryResource($delivery->load(self::RELATIONS));
     }
@@ -130,6 +135,7 @@ class DeliveryController extends Controller
             if ($benefit->status === 'in_progress') {
                 $benefit->update(['status' => 'accepted']);
             }
+            $benefit->handoverOtps()->whereNull('verified_at')->delete();
 
             User::where('role', 'admin')->where('is_deleted', false)
                 ->each(fn (User $admin) => $admin->notify(new DeliveryAssignedNotification($delivery->fresh('request.food'), 'declined', $data['reason'])));

@@ -165,6 +165,10 @@ class AdminDonorActivityTest extends TestCase
 
     private function postDonation(string $token, string $time, array $data): int
     {
-        return $this->travelTo(Carbon::parse($time, 'UTC'), fn () => $this->requested('POST', '/food', $data, $token)->assertCreated()->json('id'));
+        $payload = array_merge([
+            'expiry_datetime' => Carbon::parse($time, 'UTC')->addHours(12)->toIso8601String(),
+        ], $data);
+
+        return $this->travelTo(Carbon::parse($time, 'UTC'), fn () => $this->requested('POST', '/food', $payload, $token)->assertCreated()->json('id'));
     }
 }

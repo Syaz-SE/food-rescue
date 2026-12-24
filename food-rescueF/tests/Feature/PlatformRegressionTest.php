@@ -27,6 +27,7 @@ class PlatformRegressionTest extends TestCase
         $listing = [
             'title' => 'Fresh bread', 'description' => 'Unsold bread', 'price' => 0,
             'quantity' => '5 loaves', 'location' => 'Main Street',
+            'expiry_datetime' => now()->addHours(12)->toIso8601String(),
         ];
         $foodId = $this->requested('POST', '/food', $listing, $donorToken)->assertCreated()->json('id');
         $listing['title'] = 'Fresh rolls';

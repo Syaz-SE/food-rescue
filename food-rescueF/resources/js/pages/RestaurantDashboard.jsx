@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Plus, Edit2, Trash2, Package, Check, X, Truck, Lock, Inbox, Clock, MapPin, Phone } from "lucide-react";
+import { Plus, Edit2, Trash2, Package, Check, X, Truck, Lock, Inbox, Clock, MapPin, ShieldCheck, AlertCircle } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
-import { ExpirationBadge, PickupTracker, StatusBadge, StatusTracker } from "../components/Status";
+import { ExpirationBadge, FourStageTracker, StatusBadge } from "../components/Status";
 import { DonorStatus, donorOrganizationUrl, donorRegistrationPath } from "../components/DonorRegistrationDetails";
+import LocationPicker from "../components/LocationPicker";
 import { EmptyState } from "./Browse";
 import { useLang } from "../context/LangContext";
 import { useAuth } from "../context/AuthContext";
@@ -12,7 +13,9 @@ import { api, formatApiError } from "../lib/api";
 
 const EMPTY_FORM = {
   title: "", description: "", quantity: "", price: 0, location: "", image_url: "",
-  category_id: "", original_quantity: "", unit: "", prep_datetime: "", expiry_datetime: "", storage_temp: "",
+  pickup_latitude: "", pickup_longitude: "",
+  category_id: "", original_quantity: "", unit: "", meal_equivalent: "",
+  prep_datetime: "", expiry_datetime: "", storage_temp: "",
 };
 
 const FOOD_STATUSES = [
@@ -31,7 +34,7 @@ export default function RestaurantDashboard({ tab = "overview" }) {
   const { t } = useLang();
   const { user } = useAuth();
   const [registration, setRegistration] = useState(null);
-  const [orgAddress, setOrgAddress] = useState("");
+  const [orgLocation, setOrgLocation] = useState({ address: "", latitude: "", longitude: "" });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const reload = () => setAttempt((current) => current + 1);
@@ -57,7 +60,13 @@ export default function RestaurantDashboard({ tab = "overview" }) {
 
     load();
     api.get(donorOrganizationUrl).then(({ data }) => {
-      if (data?.organization?.address) setOrgAddress(data.organization.address);
+      if (data?.organization) {
+        setOrgLocation({
+          address: data.organization.address ?? "",
+          latitude: data.organization.latitude ?? "",
+          longitude: data.organization.longitude ?? "",
+        });
+      }
     }).catch(() => {});
 
     const timer = window.setInterval(() => { if (!document.hidden) load(); }, 15000);
@@ -93,7 +102,7 @@ export default function RestaurantDashboard({ tab = "overview" }) {
       {canDonate && (
         <RestaurantOperations
           tab={tab}
-          defaultLocation={orgAddress}
+          orgLocation={orgLocation}
           onAccessDenied={() => { setRegistration(null); reload(); }}
         />
       )}
@@ -101,7 +110,7 @@ export default function RestaurantDashboard({ tab = "overview" }) {
   );
 }
 
-function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
+function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
   const { t, lang } = useLang();
   const [foods, setFoods] = useState([]);
   const [reqs, setReqs] = useState([]);
@@ -113,6 +122,8 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
   const [catalog, setCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [otpInputs, setOtpInputs] = useState({});
+  const [verifyingOtpId, setVerifyingOtpId] = useState(null);
 
   // Filters for listings & requests
   const [foodFilters, setFoodFilters] = useState({ q: "", category_id: "", status: "", expiration: "" });
@@ -164,6 +175,9 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
     const payload = {
       ...form,
       price: parseFloat(form.price) || 0,
+      pickup_latitude: form.pickup_latitude !== "" ? Number(form.pickup_latitude) : null,
+      pickup_longitude: form.pickup_longitude !== "" ? Number(form.pickup_longitude) : null,
+      meal_equivalent: form.meal_equivalent !== "" && form.unit !== "meal" ? Number(form.meal_equivalent) : null,
       prep_datetime: form.prep_datetime ? new Date(form.prep_datetime).toISOString() : null,
       expiry_datetime: form.expiry_datetime ? new Date(form.expiry_datetime).toISOString() : null,
     };
@@ -200,10 +214,47 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
     }
   };
 
+  const requestCancellation = async (id) => {
+    const reason = window.prompt(t("cancellation_request_prompt"));
+    if (!reason || !reason.trim()) return;
+    try {
+      await api.post(`/food/${id}/cancellation-request`, { reason: reason.trim() });
+      toast.success(t("cancellation_request_submitted"));
+      load();
+    } catch (error) {
+      handleError(error);
+    }
+  };
+
+  const verifyHandoverOtp = async (e, requestId) => {
+    e.preventDefault();
+    const otp = (otpInputs[requestId] || "").trim();
+    if (!/^\d{6}$/.test(otp)) {
+      toast.error(t("handover_otp_6_digits"));
+      return;
+    }
+    setVerifyingOtpId(requestId);
+    try {
+      await api.post(`/requests/${requestId}/confirm-handover-otp`, { otp });
+      setOtpInputs((prev) => ({ ...prev, [requestId]: "" }));
+      toast.success(t("handover_confirmed_success"));
+      load();
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setVerifyingOtpId(null);
+    }
+  };
+
   const openCreateForm = () => {
     setEditingId(null);
     setStructuredQuantity(true);
-    setForm({ ...EMPTY_FORM, location: defaultLocation || "" });
+    setForm({
+      ...EMPTY_FORM,
+      location: orgLocation?.address || "",
+      pickup_latitude: orgLocation?.latitude ?? "",
+      pickup_longitude: orgLocation?.longitude ?? "",
+    });
     setShowForm(true);
   };
 
@@ -213,7 +264,9 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
     setForm({
       title: f.title, description: f.description, quantity: f.quantity,
       price: f.price, location: f.location, image_url: f.image_url || "",
+      pickup_latitude: f.pickup_latitude ?? "", pickup_longitude: f.pickup_longitude ?? "",
       category_id: f.category_id ?? "", original_quantity: f.original_quantity ?? "", unit: f.unit ?? "",
+      meal_equivalent: f.meal_equivalent ?? "",
       prep_datetime: localDateTime(f.prep_datetime), expiry_datetime: localDateTime(f.expiry_datetime),
       storage_temp: f.storage_temp ?? "",
     });
@@ -363,11 +416,13 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
                     const orig = f.original_quantity != null ? Number(f.original_quantity) : null;
                     const rem = f.remaining_quantity != null ? Number(f.remaining_quantity) : orig;
                     const resv = f.reserved_quantity != null ? Number(f.reserved_quantity) : 0;
+                    const col = f.collected_quantity != null ? Number(f.collected_quantity) : 0;
                     const rec = f.received_quantity != null ? Number(f.received_quantity) : 0;
                     const recPct = orig && orig > 0 ? Math.min(100, Math.round((rec / orig) * 100)) : 0;
                     const resvPct = orig && orig > 0 ? Math.min(100 - recPct, Math.round((resv / orig) * 100)) : 0;
-                    const editable = f.can_edit !== undefined ? f.can_edit : !["cancelled", "completed", "partially_received"].includes(f.status);
-                    const cancellable = f.can_cancel !== undefined ? f.can_cancel : !["cancelled", "completed"].includes(f.status);
+                    const editable = f.can_edit !== undefined ? f.can_edit : (f.status === "available" && resv === 0 && rec === 0);
+                    const canDirectCancel = f.can_direct_cancel !== undefined ? f.can_direct_cancel : (f.status === "available" && resv === 0 && rec === 0);
+                    const needsCancelRequest = !canDirectCancel && !["cancelled", "completed"].includes(f.status);
 
                     return (
                       <tr key={f.id} className="border-t border-gray-100 hover:bg-gray-50/50" data-testid={`listing-${f.id}`}>
@@ -400,11 +455,17 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
                                 {recPct > 0 && <div className="bg-emerald-500 h-full" style={{ width: `${recPct}%` }} />}
                                 {resvPct > 0 && <div className="bg-amber-400 h-full" style={{ width: `${resvPct}%` }} />}
                               </div>
-                              <div className="flex items-center gap-2 text-[11px] text-gray-500 flex-wrap">
+                              <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-gray-600">
+                                <span>{t("donor_remaining_short")}: <strong className="text-gray-900">{formatNum(rem)}</strong></span>
                                 <span>{t("donor_reserved_short")}: <strong className="text-amber-700">{formatNum(resv)}</strong></span>
-                                <span>·</span>
+                                <span>{t("donation_collected_quantity")}: <strong className="text-indigo-700">{formatNum(col)}</strong></span>
                                 <span>{t("donor_received_short")}: <strong className="text-emerald-700">{formatNum(rec)}</strong></span>
                               </div>
+                              {f.meal_equivalent != null && f.unit !== "meal" && (
+                                <div className="text-[11px] text-rose-700 font-medium">
+                                  ≈ {formatNum(f.meal_equivalent)} {t("donation_unit_meal")}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <span className="text-gray-600">{f.quantity}</span>
@@ -438,10 +499,23 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
                                 <Lock size={15} />
                               </span>
                             )}
-                            {cancellable && (
+                            {canDirectCancel && (
                               <button onClick={() => del(f.id)} className="p-2 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50" title={t("cancel")} data-testid={`delete-${f.id}`}>
                                 <Trash2 size={16} />
                               </button>
+                            )}
+                            {needsCancelRequest && (
+                              f.pending_cancellation_request ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-medium text-amber-800">
+                                  <AlertCircle size={12} /> {t("cancellation_request_pending")}
+                                </span>
+                              ) : (
+                                <button type="button" onClick={() => requestCancellation(f.id)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-medium"
+                                  data-testid={`request-cancel-${f.id}`}>
+                                  {t("request_cancellation")}
+                                </button>
+                              )
                             )}
                           </div>
                         </td>
@@ -524,11 +598,9 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
           ) : (
             <div className="space-y-4" data-testid="requests-inbox">
               {reqs.map((r) => {
-                const reqQty = r.requested_quantity != null ? Number(r.requested_quantity) : null;
+                const reqQty = r.reserved_quantity != null ? Number(r.reserved_quantity) : (r.requested_quantity != null ? Number(r.requested_quantity) : null);
                 const recQty = r.received_quantity != null ? Number(r.received_quantity) : 0;
-                const deliveryStage = r.delivery_status || (r.status === "completed" ? "delivered" : r.status);
-                const showDeliveryTrack = r.type === "delivery" && ["accepted", "in_progress", "completed"].includes(r.status);
-                const showPickupTrack = r.type === "pickup" && ["pending", "accepted", "completed"].includes(r.status);
+                const showTrack = ["accepted", "in_progress", "completed"].includes(r.status);
 
                 return (
                   <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4" data-testid={`inbox-${r.id}`}>
@@ -538,42 +610,54 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
                       </div>
                       <div className="flex-1 min-w-[220px]">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-gray-900">{r.food_title}</span>
+                          <span className="font-semibold text-gray-900">#{r.id} · {r.food_title}</span>
                           <StatusBadge status={r.status} />
-                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600">{t(r.type)}</span>
-                          {r.beneficiary_type && (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                              {r.beneficiary_type === "organization" ? t("beneficiary_type_organization") : t("users_value_" + r.beneficiary_type)}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-sm text-gray-600 mt-1.5 flex items-center gap-3 flex-wrap">
-                          <span><strong>{r.beneficiary_name}</strong></span>
-                          {r.beneficiary_phone && (
-                            <span className="inline-flex items-center gap-1 text-xs text-gray-500" dir="ltr">
-                              <Phone size={12} /> {r.beneficiary_phone}
-                            </span>
-                          )}
-                          {r.delivery_address && (
-                            <span className="inline-flex items-center gap-1 text-xs text-gray-500">
-                              <MapPin size={12} /> {r.delivery_address}
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-medium">{t(r.type)}</span>
+                          {r.handover_verified_at && (
+                            <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <ShieldCheck size={12} /> {t("handover_otp_verified")}
                             </span>
                           )}
                         </div>
 
-                        {reqQty != null && (
-                          <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-gray-600">
+                        <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-gray-600">
+                          {reqQty != null && (
                             <span>
-                              {t("benefit_quantity")}: <strong className="text-gray-900">{formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                              {t("donation_reserved_quantity")}: <strong className="text-gray-900">{formatNum(reqQty)} {unitLabel(r.unit)}</strong>
                             </span>
-                            <span>·</span>
-                            <span>
-                              {t("donor_receipt_progress")}: <strong className="text-emerald-700">{formatNum(recQty)} / {formatNum(reqQty)} {unitLabel(r.unit)}</strong>
-                            </span>
+                          )}
+                          {reqQty != null && (
+                            <>
+                              <span>·</span>
+                              <span>
+                                {t("donor_receipt_progress")}: <strong className="text-emerald-700">{formatNum(recQty)} / {formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                              </span>
+                            </>
+                          )}
+                          {r.expected_collection_time && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock size={12} className="text-gray-400" />
+                                {t("expected_collection_time")}:{" "}
+                                <strong className="text-gray-900">
+                                  {new Date(r.expected_collection_time).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { dateStyle: "short", timeStyle: "short" })}
+                                </strong>
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {r.type === "delivery" && (
+                          <div className="mt-1.5 text-xs text-gray-600">
+                            {r.volunteer_name ? (
+                              <span>{t("volunteer")}: <strong className="text-gray-900">{r.volunteer_name}</strong></span>
+                            ) : (
+                              <span className="text-amber-700 font-medium">{t("donor_awaiting_volunteer")}</span>
+                            )}
                           </div>
                         )}
 
-                        {r.notes && <p className="text-xs text-gray-500 mt-1.5">“{r.notes}”</p>}
                         {r.rejection_reason && (
                           <p className="text-xs text-rose-700 mt-1.5">{t("rejection_reason")}: {r.rejection_reason}</p>
                         )}
@@ -590,44 +674,43 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
                             </button>
                           </>
                         )}
-                        {["accepted", "in_progress"].includes(r.status) && !r.donor_confirmed_at && (
-                          <button type="button" className="px-3 py-1.5 rounded-xl border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs font-medium"
-                            onClick={() => decide(r.id, "donor-confirm-handoff")}>
-                            {t("donor_confirm_handoff")}
-                          </button>
-                        )}
-                        {["accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery"].includes(r.delivery_status) && (
+                        {["accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery", "delivered"].includes(r.delivery_status) && !r.handover_verified_at && (
                           <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
                         )}
                       </div>
                     </div>
 
-                    {showDeliveryTrack && (
-                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`delivery-track-${r.id}`}>
-                        <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
-                          <span className="font-semibold text-gray-700 inline-flex items-center gap-1.5">
-                            <Truck size={14} className="text-rose-500" /> {t("donor_delivery_tracking")}
-                          </span>
-                          <span className="text-gray-600">
-                            {r.volunteer_name ? (
-                              <>
-                                {t("volunteer")}: <strong className="text-gray-900">{r.volunteer_name}</strong>
-                              </>
-                            ) : (
-                              <span className="text-amber-700 font-medium">{t("donor_awaiting_volunteer")}</span>
-                            )}
-                          </span>
-                        </div>
-                        <StatusTracker status={deliveryStage} />
-                      </div>
+                    {r.can_verify_handover_otp && (
+                      <form onSubmit={(e) => verifyHandoverOtp(e, r.id)} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-wrap items-center gap-3" data-testid={`handover-otp-form-${r.id}`}>
+                        <span className="text-xs font-medium text-emerald-900">
+                          {r.type === "delivery" ? t("confirm_handover_to_volunteer_otp") : t("confirm_handover_to_beneficiary_otp")}
+                        </span>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          placeholder="000000"
+                          value={otpInputs[r.id] || ""}
+                          onChange={(e) => setOtpInputs((prev) => ({ ...prev, [r.id]: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                          className="w-32 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-mono tracking-widest text-center"
+                          data-testid={`handover-otp-input-${r.id}`}
+                        />
+                        <button
+                          type="submit"
+                          disabled={verifyingOtpId === r.id}
+                          className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                          data-testid={`handover-otp-submit-${r.id}`}
+                        >
+                          {t("verify_handover_otp")}
+                        </button>
+                      </form>
                     )}
 
-                    {showPickupTrack && (
-                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`pickup-track-${r.id}`}>
-                        <div className="text-xs font-semibold text-gray-700 inline-flex items-center gap-1.5">
-                          <Package size={14} className="text-emerald-600" /> {t("donor_pickup_tracking")}
-                        </div>
-                        <PickupTracker status={r.status} />
+                    {showTrack && (
+                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`delivery-track-${r.id}`}>
+                        <FourStageTracker stage={r.tracking_stage} collectionMethod={r.type} />
                       </div>
                     )}
                   </div>
@@ -676,23 +759,48 @@ function RestaurantOperations({ tab, defaultLocation, onAccessDenied }) {
               </div>
             )}
             {form.unit === "meal" && <p className="text-sm text-gray-600">{t("meal_capacity")}</p>}
+            {structuredQuantity && form.unit && form.unit !== "meal" && (
+              <Input
+                label={t("uncooked_meal_equivalent_label")}
+                type="number"
+                min="0.001"
+                step="0.5"
+                value={form.meal_equivalent}
+                onChange={(v) => setForm({ ...form, meal_equivalent: v })}
+                testid="food-meal-equivalent"
+              />
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label={t("donation_prep_datetime")} type="datetime-local" step="1"
                 value={form.prep_datetime} onChange={(v) => setForm({ ...form, prep_datetime: v })} testid="food-prep" />
-              <Input label={t("donation_expiry_datetime")} type="datetime-local" step="1" required={!editingId}
+              <Input label={t("donation_expiry_datetime")} type="datetime-local" step="1" required
                 min={form.prep_datetime || localDateTime(new Date().toISOString())}
                 value={form.expiry_datetime} onChange={(v) => setForm({ ...form, expiry_datetime: v })} testid="food-expiry" />
               <Input label={t("donation_storage_temp")} type="number" step="0.01"
                 value={form.storage_temp} onChange={(v) => setForm({ ...form, storage_temp: v })} testid="food-storage-temp" />
               <Input label={t("price")} type="number" step="0.01" value={form.price} onChange={(v) => setForm({ ...form, price: v })} testid="food-price" />
             </div>
-            <div className="space-y-1.5">
-              <Input label={t("location")} required value={form.location} onChange={(v) => setForm({ ...form, location: v })} testid="food-loc" />
-              {defaultLocation && form.location !== defaultLocation && (
-                <button type="button" onClick={() => setForm({ ...form, location: defaultLocation })} className="text-xs text-rose-700 underline">
-                  {t("donor_use_org_address")}: {defaultLocation}
+            <div className="space-y-2">
+              <Input label={t("donation_pickup_address")} required value={form.location} onChange={(v) => setForm({ ...form, location: v })} testid="food-loc" />
+              {orgLocation?.address && (
+                <button
+                  type="button"
+                  onClick={() => setForm({
+                    ...form,
+                    location: orgLocation.address,
+                    pickup_latitude: orgLocation.latitude ?? "",
+                    pickup_longitude: orgLocation.longitude ?? "",
+                  })}
+                  className="text-xs text-rose-700 underline"
+                >
+                  {t("donor_use_org_address")}: {orgLocation.address}
                 </button>
               )}
+              <LocationPicker
+                latitude={form.pickup_latitude}
+                longitude={form.pickup_longitude}
+                onChange={({ latitude, longitude }) => setForm({ ...form, pickup_latitude: latitude, pickup_longitude: longitude })}
+              />
             </div>
             <Input label={t("image_url")} value={form.image_url} onChange={(v) => setForm({ ...form, image_url: v })} testid="food-img" />
             <div className="flex gap-2 pt-2">

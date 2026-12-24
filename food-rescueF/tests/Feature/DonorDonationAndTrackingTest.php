@@ -81,7 +81,8 @@ class DonorDonationAndTrackingTest extends TestCase
             ->assertJsonPath('0.remaining_quantity', '6.000')
             ->assertJsonPath('0.reserved_quantity', '4.000')
             ->assertJsonPath('0.received_quantity', '0.000')
-            ->assertJsonPath('0.can_edit', true);
+            ->assertJsonPath('0.can_edit', false)
+            ->assertJsonPath('0.can_direct_cancel', false);
 
         // Beneficiary confirms partial receipt (2 of 4 meals) -> receipt has started!
         $this->requested('PATCH', "/requests/{$reqId}/receive", ['received_quantity' => 2], $benToken)->assertOk();
@@ -146,15 +147,18 @@ class DonorDonationAndTrackingTest extends TestCase
         $deliveryId = $this->requested('POST', "/deliveries/{$reqId}/accept", [], $volToken)
             ->assertCreated()->json('id');
 
-        // 2.1 - 2.3: Donor tracks request, beneficiary phone, volunteer name, and delivery status.
+        // 3.1 Privacy & 3.3 Tracking: Donor tracks request, reserved qty, volunteer name, and delivery status without beneficiary PII.
         $this->requested('GET', "/requests/restaurant?food_id={$foodId}&type=delivery&status=in_progress", [], $donorToken)
             ->assertOk()
             ->assertJsonCount(1)
             ->assertJsonPath('0.id', $reqId)
-            ->assertJsonPath('0.beneficiary_phone', '777555111')
-            ->assertJsonPath('0.requested_quantity', '3.000')
+            ->assertJsonMissingPath('0.beneficiary_phone')
+            ->assertJsonMissingPath('0.beneficiary_need_level')
+            ->assertJsonMissingPath('0.beneficiary_name')
+            ->assertJsonPath('0.reserved_quantity', '3.000')
             ->assertJsonPath('0.volunteer_name', 'Salem Driver')
-            ->assertJsonPath('0.delivery_status', 'on_the_way');
+            ->assertJsonPath('0.delivery_status', 'on_the_way')
+            ->assertJsonPath('0.tracking_stage', 'reserved');
 
         $this->requested('PATCH', "/deliveries/{$deliveryId}/status", ['status' => 'picked_up'], $volToken)->assertOk();
         $this->requested('GET', "/requests/restaurant?food_id={$foodId}", [], $donorToken)

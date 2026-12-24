@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\FoodResource;
 use App\Http\Resources\RequestResource;
 use App\Models\Beneficiary;
+use App\Models\DonationCancellationRequest;
 use App\Models\Food;
 use App\Models\FoodCategory;
 use App\Models\FoodRequest;
+use App\Notifications\CancellationRequestDecisionNotification;
 use App\Services\FoodAllocations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -92,6 +94,91 @@ class AdminFoodMonitoringController extends Controller
             'food' => $this->foodRow($result['food']->load($this->foodRelations()), $request),
             'scope' => $result['scope'],
             'notified_count' => $result['notified_count'],
+        ]);
+    }
+
+    public function cancellationRequests(Request $request)
+    {
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::in(DonationCancellationRequest::STATUSES)],
+            'food_id' => ['nullable', 'integer'],
+        ]);
+
+        $query = DonationCancellationRequest::with(['food.donorOrganization', 'food.restaurant', 'donor', 'reviewer'])
+            ->latest('id');
+
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (!empty($filters['food_id'])) {
+            $query->where('food_id', $filters['food_id']);
+        }
+
+        return response()->json([
+            'data' => $query->get()->map(fn (DonationCancellationRequest $cr) => [
+                'id' => $cr->id,
+                'food_id' => $cr->food_id,
+                'food_title' => $cr->food?->title,
+                'food_status' => $cr->food?->currentStatus(now()),
+                'remaining_quantity' => $cr->food?->remaining_quantity,
+                'reserved_quantity' => $cr->food?->reserved_quantity,
+                'donor_id' => $cr->donor_id,
+                'donor_name' => $cr->food?->donorOrganization?->org_name ?? $cr->donor?->full_name,
+                'reason' => $cr->reason,
+                'status' => $cr->status,
+                'admin_decision_reason' => $cr->admin_decision_reason,
+                'reviewed_by' => $cr->reviewer?->full_name,
+                'reviewed_at' => $cr->reviewed_at?->toIso8601String(),
+                'created_at' => $cr->created_at?->toIso8601String(),
+            ])->values(),
+        ], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function reviewCancellationRequest(Request $request, int $id, FoodAllocations $allocations)
+    {
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['approve_all', 'approve_available_only', 'reject'])],
+            'reason' => ['required_if:decision,reject', 'nullable', 'string', 'max:1000'],
+        ]);
+
+        $result = DB::transaction(function () use ($id, $data, $request, $allocations) {
+            $cr = DonationCancellationRequest::with(['food.restaurant', 'donor'])->lockForUpdate()->findOrFail($id);
+            abort_unless($cr->status === 'pending', 409, 'This cancellation request has already been processed.');
+
+            $food = Food::with(['restaurant', 'requests.beneficiary', 'requests.deliveries.volunteer'])
+                ->lockForUpdate()
+                ->findOrFail($cr->food_id);
+
+            $admin = $request->user();
+            $decisionNote = isset($data['reason']) && trim($data['reason']) !== '' ? trim($data['reason']) : null;
+
+            if ($data['decision'] === 'reject') {
+                $cr->update([
+                    'status' => 'rejected',
+                    'admin_decision_reason' => $decisionNote,
+                    'reviewed_by' => $admin->id,
+                    'reviewed_at' => now(),
+                ]);
+            } else {
+                $scope = $data['decision'] === 'approve_all' ? 'all' : 'available_only';
+                $cancelReason = $decisionNote ?? $cr->reason;
+                $allocations->adminCancel($food, $scope, $cancelReason, $admin);
+                $cr->update([
+                    'status' => $scope === 'all' ? 'approved_all' : 'approved_available_only',
+                    'admin_decision_reason' => $decisionNote,
+                    'reviewed_by' => $admin->id,
+                    'reviewed_at' => now(),
+                ]);
+            }
+
+            $cr->donor?->notify(new CancellationRequestDecisionNotification($cr->fresh('food')));
+
+            return ['cancellation_request' => $cr->fresh(['food', 'donor', 'reviewer']), 'food' => $food->fresh()];
+        });
+
+        return response()->json([
+            'cancellation_request' => $result['cancellation_request'],
+            'food' => $this->foodRow($result['food']->load($this->foodRelations()), $request),
         ]);
     }
 

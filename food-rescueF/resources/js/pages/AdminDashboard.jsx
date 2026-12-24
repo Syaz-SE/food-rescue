@@ -39,40 +39,57 @@ export default function AdminDashboard({ tab = "overview" }) {
   const [analytics, setAnalytics] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const load = async () => {
+  const load = async (signal) => {
+    if (["foods", "requests"].includes(tab)) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       if (tab === "overview") {
         const [{ data: o }, { data: c }, { data: e }] = await Promise.all([
-          api.get("/admin/stats/overview"),
-          api.get("/admin/stats/comprehensive"),
-          api.get("/admin/foods/expiring"),
+          api.get("/admin/stats/overview", { signal }),
+          api.get("/admin/stats/comprehensive", { signal }),
+          api.get("/admin/foods/expiring", { signal }),
         ]);
+        if (signal?.aborted) return;
         setOverview(o);
         setComprehensive(c);
         setExpiring(e.data || []);
       } else if (tab === "deliveries") {
-        const { data } = await api.get("/admin/deliveries/manage", { params: deliveryFilters });
+        const { data } = await api.get("/admin/deliveries/manage", { params: deliveryFilters, signal });
+        if (signal?.aborted) return;
         setDeliveryState(data);
       } else if (tab === "analytics") {
         const [{ data: a }, { data: o }, { data: c }, { data: e }] = await Promise.all([
-          api.get("/admin/analytics"),
-          api.get("/admin/stats/overview"),
-          api.get("/admin/stats/comprehensive"),
-          api.get("/admin/foods/expiring"),
+          api.get("/admin/analytics", { signal }),
+          api.get("/admin/stats/overview", { signal }),
+          api.get("/admin/stats/comprehensive", { signal }),
+          api.get("/admin/foods/expiring", { signal }),
         ]);
+        if (signal?.aborted) return;
         setAnalytics(a);
         setOverview(o);
         setComprehensive(c);
         setExpiring(e.data || []);
       }
+    } catch (err) {
+      if (!signal?.aborted) {
+        toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_load_failed"));
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    const delay = tab === "deliveries" ? 180 : 0;
+    const timer = window.setTimeout(() => load(controller.signal), delay);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
     // eslint-disable-next-line
   }, [tab, deliveryFilters.status, deliveryFilters.search]);
 

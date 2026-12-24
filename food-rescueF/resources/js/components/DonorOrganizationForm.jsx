@@ -5,6 +5,7 @@ import { useLang } from "../context/LangContext";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { DonorDocument, DonorRegistrationDetails, DonorStatus, donorOrganizationUrl } from "./DonorRegistrationDetails";
+import LocationPicker from "./LocationPicker";
 
 const activityTypes = ["restaurant", "bakery", "food_store", "other"];
 const applicationFields = {
@@ -49,6 +50,10 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
   const [organization, setOrganization] = useState(application?.data.organization ?? null);
   const [registration, setRegistration] = useState(application?.data.registration ?? null);
   const [details, setDetails] = useState(() => formDetails(organization));
+  const [coords, setCoords] = useState(() => ({
+    latitude: organization?.latitude ?? "",
+    longitude: organization?.longitude ?? "",
+  }));
   const [files, setFiles] = useState({});
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState({});
@@ -63,6 +68,10 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
       setOrganization(data.organization);
       setRegistration(data.registration);
       setDetails(formDetails(data.organization));
+      setCoords({
+        latitude: data.organization?.latitude ?? "",
+        longitude: data.organization?.longitude ?? "",
+      });
       setLoadState("ready");
     }).catch(() => {
       if (!request.signal.aborted) setLoadState("failed");
@@ -100,6 +109,11 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
       body.append("password", application.credentials.password);
     }
     Object.entries(details).forEach(([name, value]) => body.append(isApplication ? applicationFields[name] ?? name : name, value));
+    if (coords.latitude !== "" && coords.longitude !== "") {
+      body.append("latitude", String(coords.latitude));
+      body.append("longitude", String(coords.longitude));
+      body.append("location_confirmed", "1");
+    }
     body.append("version", registration.version);
     Object.entries(files).forEach(([name, file]) => {
       if (file) body.append(name, file);
@@ -170,6 +184,14 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
           <fieldset disabled={saving || !showStep(0)} className={showStep(0) ? "grid min-w-0 gap-4 sm:grid-cols-2" : "hidden"}>
             <legend className="mb-3 font-medium text-gray-900">{t("donor_organization_details")}</legend>
             {renderFields(organizationFields)}
+            <div className="sm:col-span-2">
+              <LocationPicker
+                latitude={coords.latitude}
+                longitude={coords.longitude}
+                onChange={setCoords}
+                disabled={saving || !showStep(0)}
+              />
+            </div>
           </fieldset>
           <fieldset disabled={saving || !showStep(2)} className={showStep(2) ? "grid min-w-0 gap-4 sm:grid-cols-2" : "hidden"}>
             <legend className="mb-3 font-medium text-gray-900">{t("donor_responsible_person")}</legend>

@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\ConflictResolvedNotification;
 use App\Notifications\RequestDecisionNotification;
 use App\Services\FoodAllocations;
+use App\Services\HandoverOtpService;
 use App\Services\MatchingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -75,11 +76,13 @@ class AdminMatchingController extends Controller
         ]);
     }
 
-    public function acceptRequest(Request $request, int $id, FoodAllocations $allocations)
+    public function acceptRequest(Request $request, int $id, FoodAllocations $allocations, HandoverOtpService $otpService)
     {
-        $benefit = DB::transaction(function () use ($id, $request, $allocations) {
+        $foodId = FoodRequest::findOrFail($id)->food_id;
+        $benefit = DB::transaction(function () use ($foodId, $id, $request, $allocations) {
+            // Always lock foods before requests to prevent AB-BA InnoDB deadlocks with donor/beneficiary endpoints.
+            $food = Food::lockForUpdate()->findOrFail($foodId);
             $benefit = FoodRequest::with(['food', 'beneficiary'])->lockForUpdate()->findOrFail($id);
-            $food = Food::lockForUpdate()->findOrFail($benefit->food_id);
             abort_unless($benefit->status === 'pending', 409, 'Only pending requests can be accepted.');
 
             $allocations->reserve($food, $benefit);
@@ -93,7 +96,11 @@ class AdminMatchingController extends Controller
             }
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
-        });
+        }, 3);
+
+        if ($benefit->type === 'pickup') {
+            $otpService->issueForRequest($benefit);
+        }
 
         return new RequestResource($benefit);
     }
@@ -212,14 +219,22 @@ class AdminMatchingController extends Controller
             'reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $resolved = DB::transaction(function () use ($id, $data, $request, $allocations) {
+        $foodId = FoodRequest::findOrFail($id)->food_id;
+        $resolved = DB::transaction(function () use ($foodId, $id, $data, $request, $allocations) {
+            // Always lock foods before requests to prevent AB-BA InnoDB deadlocks.
+            $food = Food::lockForUpdate()->findOrFail($foodId);
             $benefit = FoodRequest::with(['food.restaurant', 'beneficiary', 'delivery.volunteer'])
                 ->lockForUpdate()
                 ->findOrFail($id);
-            $food = Food::lockForUpdate()->findOrFail($benefit->food_id);
 
             $previousStatus = $benefit->status;
             $conflictType = $benefit->detectConflictType() ?? 'manual_conflict';
+
+            abort_if(
+                in_array($previousStatus, ['completed', 'cancelled', 'rejected'], true) && $data['resolved_status'] !== $previousStatus,
+                409,
+                'Cannot transition an already finalized request to a different status.'
+            );
 
             if ($data['resolved_status'] === 'completed' && $benefit->status !== 'completed') {
                 if (in_array($benefit->status, FoodRequest::RESERVED, true)) {
@@ -261,7 +276,7 @@ class AdminMatchingController extends Controller
             ])->filter()->unique('id')->each(fn (User $u) => $u->notify($notification));
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer', 'conflictLogs.admin']);
-        });
+        }, 3);
 
         return response()->json([
             'request' => new RequestResource($resolved),

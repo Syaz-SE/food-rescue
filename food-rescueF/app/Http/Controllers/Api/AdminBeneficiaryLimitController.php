@@ -21,8 +21,13 @@ class AdminBeneficiaryLimitController extends Controller
         $value = $this->value($request);
         DB::transaction(function () use ($request, $type, $value, $limits) {
             $entry = DB::table('beneficiary_daily_limits')->where('beneficiary_type', $type);
-            $old = $entry->lockForUpdate()->first()->daily_limit;
-            $entry->update(['daily_limit' => $value]);
+            $row = $entry->lockForUpdate()->first();
+            $old = $row?->daily_limit;
+            if ($row) {
+                $entry->update(['daily_limit' => $value]);
+            } else {
+                DB::table('beneficiary_daily_limits')->insert(['beneficiary_type' => $type, 'daily_limit' => $value]);
+            }
             $limits->audit($type, null, $old === null ? null : (int) $old, $value, $request->user()->id);
         });
 

@@ -74,9 +74,11 @@ class AdminDeliveryController extends Controller
             'reassign' => ['sometimes', 'boolean'],
         ]);
 
-        $delivery = DB::transaction(function () use ($request, $requestId, $data) {
+        $foodId = FoodRequest::findOrFail($requestId)->food_id;
+        $delivery = DB::transaction(function () use ($request, $foodId, $requestId, $data) {
+            // Always lock foods before requests to prevent AB-BA InnoDB deadlocks with cancel/receive endpoints.
+            $food = Food::lockForUpdate()->findOrFail($foodId);
             $benefit = FoodRequest::with('food')->lockForUpdate()->findOrFail($requestId);
-            $food = Food::lockForUpdate()->findOrFail($benefit->food_id);
             abort_unless($benefit->type === 'delivery', 422, 'Only delivery requests can be assigned to volunteers.');
             abort_unless(in_array($benefit->status, ['accepted', 'in_progress'], true) && $food->expirationCondition(now()) !== 'expired',
                 409, 'Request is not eligible for delivery assignment.');
@@ -93,6 +95,10 @@ class AdminDeliveryController extends Controller
                     'status' => 'cancelled',
                     'decline_reason' => 'Reassigned by administration',
                 ]);
+                if ($benefit->status === 'in_progress') {
+                    $benefit->update(['status' => 'accepted']);
+                }
+                $benefit->handoverOtps()->whereNull('verified_at')->delete();
             }
 
             $delivery = $benefit->deliveries()->create([
@@ -105,7 +111,7 @@ class AdminDeliveryController extends Controller
             $volunteer->notify(new DeliveryAssignedNotification($delivery->fresh('request.food'), 'assigned'));
 
             return $delivery;
-        });
+        }, 3);
 
         return response()->json(new DeliveryResource($delivery->load(['request.food.restaurant', 'request.beneficiary', 'volunteer'])), 201);
     }

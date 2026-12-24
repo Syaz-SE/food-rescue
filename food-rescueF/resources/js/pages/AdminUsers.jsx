@@ -330,7 +330,7 @@ function UserDetails({ record }) {
         <Detail label="email" value={record.email} />
         <Detail label="users_phone_number" value={record.phone_number} />
         <Detail label="users_type" value={<TypeBadge value={record.user_type} />} />
-        <Detail label="donor_account_status" value={<AccountBadge value={record.account_status} />} />
+        <Detail label="donor_account_status" value={<AccountBadge value={record.detailed_status ?? record.account_status} />} />
         <Detail label="joined" value={dateLabel(record.created_at, lang)} />
         <Detail label="users_updated" value={dateLabel(record.updated_at, lang)} />
       </dl>
