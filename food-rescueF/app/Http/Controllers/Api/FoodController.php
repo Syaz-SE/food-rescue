@@ -14,13 +14,20 @@ use App\Services\FoodAllocations;
 use App\Support\DonationQuantity;
 use App\Support\GeoDistance;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
 
 class FoodController extends Controller
 {
+    private const IMAGE_DISK = 'public';
+    private const IMAGE_DIRECTORY = 'foods';
     /** Public & beneficiary browse: unauthenticated users only see requestable (available + unexpired) donations. */
     public function index(Request $request)
     {
@@ -213,11 +220,26 @@ class FoodController extends Controller
     public function store(Request $request)
     {
         $data = $this->validateInput($request);
-        $food = Food::create([
-            ...$data,
-            'user_id' => $request->user()->id,
-            'status' => 'available',
-        ]);
+        $uploadedPath = null;
+
+        try {
+            if ($request->hasFile('image')) {
+                $uploadedPath = $this->storeUploadedImage($request->file('image'));
+                $data['image_url'] = '/storage/' . $uploadedPath;
+            }
+
+            $food = Food::create([
+                ...$data,
+                'user_id' => $request->user()->id,
+                'status' => 'available',
+            ]);
+        } catch (Throwable $e) {
+            if ($uploadedPath !== null) {
+                Storage::disk(self::IMAGE_DISK)->delete($uploadedPath);
+            }
+            throw $e;
+        }
+
         return new FoodResource($food->load(['restaurant', 'category']));
     }
 
@@ -231,31 +253,58 @@ class FoodController extends Controller
         abort_if($food->status === 'cancelled', 409, 'A cancelled donation cannot be edited.');
         // Requirement 2.6: Direct editing is permitted ONLY when status is Available and no portion has been reserved.
         abort_unless($food->isEditable(), 409, 'A donation can only be edited while its status is Available and no portion has been reserved.');
-        $food->fill($this->validateInput($request, $food));
-        $changedAmount = $food->isDirty(['original_quantity', 'unit'])
-            || ($food->original_quantity === null && $food->isDirty('quantity'));
-        if ($changedAmount) {
-            abort_if($food->status !== 'available' || $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED])->exists(),
-                409, 'Quantities cannot change while requests or allocations are active.');
-            $food->forceFill([
-                'remaining_quantity' => $food->original_quantity,
-                'reserved_quantity' => $food->original_quantity === null ? null : 0,
-                'received_quantity' => $food->original_quantity === null ? null : 0,
-            ]);
-        } else {
-            $food->quantity = $food->getRawOriginal('quantity');
+
+        $data = $this->validateInput($request, $food);
+        $removeImage = $request->boolean('remove_image');
+        $previousLocalImage = $this->localImagePath($food->image_url);
+        $uploadedPath = null;
+
+        try {
+            if ($request->hasFile('image')) {
+                $uploadedPath = $this->storeUploadedImage($request->file('image'));
+                $data['image_url'] = '/storage/' . $uploadedPath;
+            } elseif ($removeImage) {
+                $data['image_url'] = null;
+            }
+
+            $food->fill($data);
+            $changedAmount = $food->isDirty(['original_quantity', 'unit'])
+                || ($food->original_quantity === null && $food->isDirty('quantity'));
+            if ($changedAmount) {
+                abort_if($food->status !== 'available' || $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED])->exists(),
+                    409, 'Quantities cannot change while requests or allocations are active.');
+                $food->forceFill([
+                    'remaining_quantity' => $food->original_quantity,
+                    'reserved_quantity' => $food->original_quantity === null ? null : 0,
+                    'received_quantity' => $food->original_quantity === null ? null : 0,
+                ]);
+            } else {
+                $food->quantity = $food->getRawOriginal('quantity');
+            }
+            if ($food->isDirty('expiry_datetime')) {
+                DB::table('donation_expiration_changes')->insert([
+                    'food_id' => $food->id,
+                    'actor_id' => $request->user()->id,
+                    'previous_expiry' => $food->getRawOriginal('expiry_datetime'),
+                    'new_expiry' => $food->expiry_datetime,
+                    'created_at' => now(),
+                ]);
+                ++$food->expiry_version;
+            }
+            $food->save();
+        } catch (Throwable $e) {
+            if ($uploadedPath !== null) {
+                Storage::disk(self::IMAGE_DISK)->delete($uploadedPath);
+            }
+            throw $e;
         }
-        if ($food->isDirty('expiry_datetime')) {
-            DB::table('donation_expiration_changes')->insert([
-                'food_id' => $food->id,
-                'actor_id' => $request->user()->id,
-                'previous_expiry' => $food->getRawOriginal('expiry_datetime'),
-                'new_expiry' => $food->expiry_datetime,
-                'created_at' => now(),
-            ]);
-            ++$food->expiry_version;
+
+        if (($uploadedPath !== null || $removeImage) && $previousLocalImage !== null && $previousLocalImage !== $uploadedPath) {
+            DB::afterCommit(function () use ($previousLocalImage) {
+                Storage::disk(self::IMAGE_DISK)->delete($previousLocalImage);
+            });
         }
-        $food->save();
+
         return new FoodResource($food->load(['restaurant', 'category']));
     }
 
@@ -359,10 +408,12 @@ class FoodController extends Controller
             'prep_datetime' => ['nullable', 'date'],
             'expiry_datetime' => $food === null ? ['required', 'date'] : ['nullable', 'date'],
             'storage_temp' => ['nullable', 'numeric', 'decimal:0,2', 'between:-999.99,999.99'],
-            'price' => ['nullable', 'numeric', 'min:0'],
+            'price' => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
             'location' => ['required', 'string', 'max:255'],
             'pickup_latitude' => ['nullable', 'numeric', 'between:-90,90', 'decimal:0,6'],
             'pickup_longitude' => ['nullable', 'numeric', 'between:-180,180', 'decimal:0,6'],
+            'image' => ['nullable', 'file', 'image', 'mimetypes:image/jpeg,image/png,image/webp', 'extensions:jpg,jpeg,png,webp', 'dimensions:min_width=1,min_height=1', 'max:5120'],
+            'remove_image' => ['nullable', 'boolean'],
             'image_url' => ['nullable', 'string', 'max:1024', function ($attribute, $value, $fail) {
                 if ($value === null || trim($value) === '') {
                     return;
@@ -376,6 +427,12 @@ class FoodController extends Controller
                 }
             }],
         ]);
+        unset($data['image'], $data['remove_image']);
+        if ($food === null) {
+            $data['price'] = $data['price'] ?? 0;
+        } elseif (array_key_exists('price', $data) && $data['price'] === null) {
+            $data['price'] = 0;
+        }
         if (isset($data['original_quantity'])) {
             $quantity = rtrim(rtrim(number_format((float) $data['original_quantity'], 3, '.', ''), '0'), '.');
             $data['quantity'] = $quantity.' '.$data['unit'];
@@ -426,5 +483,42 @@ class FoodController extends Controller
         }
 
         return $data;
+    }
+
+    private function storeUploadedImage(UploadedFile $file): string
+    {
+        $extension = match ($file->getMimeType()) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => throw ValidationException::withMessages([
+                'image' => 'The food image must be a JPG, PNG, or WebP file.',
+            ]),
+        };
+
+        $name = Str::uuid() . '.' . $extension;
+        $path = Storage::disk(self::IMAGE_DISK)->putFileAs(self::IMAGE_DIRECTORY, $file, $name);
+        if (!is_string($path) || $path === '') {
+            throw new RuntimeException('Food image upload failed.');
+        }
+
+        return $path;
+    }
+
+    private function localImagePath(?string $imageUrl): ?string
+    {
+        if (!is_string($imageUrl)) {
+            return null;
+        }
+        $prefix = '/storage/' . self::IMAGE_DIRECTORY . '/';
+        if (!str_starts_with($imageUrl, $prefix)) {
+            return null;
+        }
+        $filename = substr($imageUrl, strlen($prefix));
+        if (!preg_match('/\A[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)\z/i', $filename)) {
+            return null;
+        }
+
+        return self::IMAGE_DIRECTORY . '/' . $filename;
     }
 }

@@ -1,22 +1,46 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Plus, Edit2, Trash2, Package, Check, X, Truck, Lock, Inbox, Clock, MapPin, ShieldCheck, AlertCircle } from "lucide-react";
+import { Plus, Edit2, Trash2, Package, Check, X, Truck, Lock, Inbox, Clock, MapPin, ShieldCheck, AlertCircle, Upload, Image as ImageIcon, Loader2, RefreshCw } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
 import { ExpirationBadge, FourStageTracker, StatusBadge } from "../components/Status";
 import { DonorStatus, donorOrganizationUrl, donorRegistrationPath } from "../components/DonorRegistrationDetails";
-import LocationPicker from "../components/LocationPicker";
 import { EmptyState } from "./Browse";
 import { useLang } from "../context/LangContext";
 import { useAuth } from "../context/AuthContext";
-import { api, formatApiError } from "../lib/api";
+import { api, formatApiError, resolveMediaUrl } from "../lib/api";
 
 const EMPTY_FORM = {
-  title: "", description: "", quantity: "", price: 0, location: "", image_url: "",
-  pickup_latitude: "", pickup_longitude: "",
-  category_id: "", original_quantity: "", unit: "", meal_equivalent: "",
-  prep_datetime: "", expiry_datetime: "", storage_temp: "",
+  title: "",
+  description: "",
+  quantity: "",
+  price: 0,
+  location: "",
+  category_id: "",
+  original_quantity: "",
+  unit: "",
+  meal_equivalent: "",
+  prep_datetime: "",
+  expiry_datetime: "",
 };
+
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function normalizeAddressText(value) {
+  return typeof value === "string" ? value.replace(/\r?\n+/g, ", ").replace(/\s{2,}/g, " ").trim() : "";
+}
+
+function sameRegistration(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.review_status === b.review_status
+    && Boolean(a.is_active) === Boolean(b.is_active)
+    && a.version === b.version
+    && a.reason === b.reason
+    && Boolean(a.can_submit) === Boolean(b.can_submit);
+}
 
 const FOOD_STATUSES = [
   "available",
@@ -34,47 +58,70 @@ export default function RestaurantDashboard({ tab = "overview" }) {
   const { t } = useLang();
   const { user } = useAuth();
   const [registration, setRegistration] = useState(null);
-  const [orgLocation, setOrgLocation] = useState({ address: "", latitude: "", longitude: "" });
+  const [orgAddress, setOrgAddress] = useState("");
   const [failed, setFailed] = useState(false);
+  const [syncWarning, setSyncWarning] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const reload = () => setAttempt((current) => current + 1);
+  const formOpenRef = useRef(false);
+  const hasRegistrationRef = useRef(false);
+  const reload = useCallback(() => setAttempt((current) => current + 1), []);
+  const handleFormOpenChange = useCallback((isOpen) => {
+    formOpenRef.current = Boolean(isOpen);
+  }, []);
+  const handleAccessDenied = useCallback(() => {
+    hasRegistrationRef.current = false;
+    setRegistration(null);
+    setAttempt((current) => current + 1);
+  }, []);
 
   useEffect(() => {
     let request;
-    const load = () => {
+    const load = (force = false) => {
+      // Do not poll in the background while the donor is actively filling the Add/Edit Food form.
+      if (!force && formOpenRef.current) return;
       request?.abort();
       const current = new AbortController();
       request = current;
       api.get(`${donorOrganizationUrl}/status`, { signal: current.signal }).then(({ data }) => {
         if (!current.signal.aborted) {
-          setRegistration(data);
+          hasRegistrationRef.current = true;
+          setRegistration((prev) => (sameRegistration(prev, data) ? prev : data));
           setFailed(false);
+          setSyncWarning(false);
         }
-      }).catch(() => {
-        if (!current.signal.aborted) {
+      }).catch((err) => {
+        if (current.signal.aborted) return;
+        const status = err.response?.status;
+        const code = err.response?.data?.code;
+        if (status === 401 || code === "DONOR_INACTIVE") {
+          hasRegistrationRef.current = false;
           setRegistration(null);
           setFailed(true);
+          setSyncWarning(false);
+        } else if (!hasRegistrationRef.current) {
+          setRegistration(null);
+          setFailed(true);
+        } else {
+          // Preserve existing registration state on transient polling failures so active UI/forms never unmount.
+          setSyncWarning(true);
         }
       });
     };
 
-    load();
+    load(true);
     api.get(donorOrganizationUrl).then(({ data }) => {
       if (data?.organization) {
-        setOrgLocation({
-          address: data.organization.address ?? "",
-          latitude: data.organization.latitude ?? "",
-          longitude: data.organization.longitude ?? "",
-        });
+        setOrgAddress(normalizeAddressText(data.organization.address ?? ""));
       }
     }).catch(() => {});
 
-    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 15000);
-    window.addEventListener("focus", load);
+    const timer = window.setInterval(() => { if (!document.hidden) load(false); }, 15000);
+    const onFocus = () => load(false);
+    window.addEventListener("focus", onFocus);
     return () => {
       request?.abort();
       window.clearInterval(timer);
-      window.removeEventListener("focus", load);
+      window.removeEventListener("focus", onFocus);
     };
   }, [attempt, user.id]);
 
@@ -86,7 +133,17 @@ export default function RestaurantDashboard({ tab = "overview" }) {
   return (
     <DashboardLayout role="restaurant" donorOperations={canDonate}>
       {!canDonate && <h1 className="mb-5 text-3xl font-bold text-gray-900">{t("dashboard")}</h1>}
-      {failed && <p role="alert" className="text-rose-700">{t("donor_load_failed")} <button type="button" onClick={reload} className="underline">{t("donor_retry")}</button></p>}
+      {failed && !registration && (
+        <p role="alert" className="text-rose-700">
+          {t("donor_load_failed")} <button type="button" onClick={reload} className="underline">{t("donor_retry")}</button>
+        </p>
+      )}
+      {syncWarning && registration && (
+        <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+          {t("food_status_sync_warning")}{" "}
+          <button type="button" onClick={reload} className="font-medium underline">{t("donor_retry")}</button>
+        </p>
+      )}
       {!registration && !failed && <p role="status" className="text-gray-600">{t("donor_loading")}</p>}
       {registration && (
         <section className={`mb-6 space-y-3 rounded-2xl border p-4 ${registration.is_active ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
@@ -102,15 +159,16 @@ export default function RestaurantDashboard({ tab = "overview" }) {
       {canDonate && (
         <RestaurantOperations
           tab={tab}
-          orgLocation={orgLocation}
-          onAccessDenied={() => { setRegistration(null); reload(); }}
+          orgAddress={orgAddress}
+          onAccessDenied={handleAccessDenied}
+          onFormOpenChange={handleFormOpenChange}
         />
       )}
     </DashboardLayout>
   );
 }
 
-function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
+function RestaurantOperations({ tab, orgAddress, onAccessDenied, onFormOpenChange }) {
   const { t, lang } = useLang();
   const [foods, setFoods] = useState([]);
   const [reqs, setReqs] = useState([]);
@@ -124,6 +182,124 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [otpInputs, setOtpInputs] = useState({});
   const [verifyingOtpId, setVerifyingOtpId] = useState(null);
+
+  // Add/Edit form upload, validation, submission, and dirty-state tracking
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState(null);
+  const [existingImageUrl, setExistingImageUrl] = useState(null);
+  const [removeExistingImage, setRemoveExistingImage] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const submittingRef = useRef(false);
+  const fileInputRef = useRef(null);
+  const formBodyRef = useRef(null);
+  const initialFormSnapshotRef = useRef(EMPTY_FORM);
+  const originalDatesRef = useRef({ prepLocal: "", prepIso: null, expiryLocal: "", expiryIso: null });
+
+  // Notify parent when modal opens/closes so background status polling pauses during editing
+  useEffect(() => {
+    onFormOpenChange?.(showForm);
+    return () => onFormOpenChange?.(false);
+  }, [showForm, onFormOpenChange]);
+
+  // Manage object URL lifecycle for local image preview
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImagePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+
+  const isFormDirty = useMemo(() => {
+    if (!showForm) return false;
+    if (imageFile !== null || removeExistingImage) return true;
+    const base = initialFormSnapshotRef.current;
+    return Object.keys(EMPTY_FORM).some((key) => String(form[key] ?? "") !== String(base[key] ?? ""));
+  }, [showForm, form, imageFile, removeExistingImage]);
+
+  const updateField = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setConfirmDiscard(false);
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (formError) setFormError("");
+  };
+
+  const resetFormState = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    initialFormSnapshotRef.current = EMPTY_FORM;
+    originalDatesRef.current = { prepLocal: "", prepIso: null, expiryLocal: "", expiryIso: null };
+    setImageFile(null);
+    setExistingImageUrl(null);
+    setRemoveExistingImage(false);
+    setFieldErrors({});
+    setFormError("");
+    setConfirmDiscard(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const requestCloseForm = () => {
+    if (submittingRef.current) return;
+    if (isFormDirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    resetFormState();
+  };
+
+  const handleImageSelect = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const validType = file.type
+      ? ALLOWED_IMAGE_TYPES.includes(file.type)
+      : ALLOWED_IMAGE_EXT.test(file.name);
+    if (!validType) {
+      setFieldErrors((prev) => ({ ...prev, image: t("food_image_invalid_type") }));
+      event.target.value = "";
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setFieldErrors((prev) => ({ ...prev, image: t("food_image_too_large") }));
+      event.target.value = "";
+      return;
+    }
+
+    setFieldErrors((prev) => {
+      if (!prev.image) return prev;
+      const next = { ...prev };
+      delete next.image;
+      return next;
+    });
+    setFormError("");
+    setConfirmDiscard(false);
+    setImageFile(file);
+    setRemoveExistingImage(false);
+  };
+
+  const handleRemoveImage = () => {
+    setImageFile(null);
+    if (existingImageUrl) setRemoveExistingImage(true);
+    setFieldErrors((prev) => {
+      if (!prev.image) return prev;
+      const next = { ...prev };
+      delete next.image;
+      return next;
+    });
+    setConfirmDiscard(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
   // Filters for listings & requests
   const [foodFilters, setFoodFilters] = useState({ q: "", category_id: "", status: "", expiration: "" });
@@ -170,36 +346,190 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
     return () => request.abort();
   }, [catalog, catalogAttempt]);
 
+  const validateClientForm = () => {
+    const errors = {};
+    const title = String(form.title ?? "").trim();
+    const description = String(form.description ?? "").trim();
+    const location = String(form.location ?? "").trim();
+
+    if (!title) errors.title = t("food_validation_required");
+    else if (title.length > 255) errors.title = t("food_validation_max_length");
+
+    if (!description) errors.description = t("food_validation_required");
+
+    if (!editingId && !form.category_id) {
+      errors.category_id = t("food_validation_required");
+    }
+
+    const selectedCat = catalog?.categories?.find((item) => String(item.category_id) === String(form.category_id));
+    if (structuredQuantity) {
+      const qtyRaw = String(form.original_quantity ?? "").trim();
+      const qtyNum = Number(qtyRaw);
+      if (!qtyRaw || Number.isNaN(qtyNum) || qtyNum <= 0 || qtyNum > 999999999.999) {
+        errors.original_quantity = t("food_validation_quantity_positive");
+      } else if ((form.unit === "meal" || selectedCat?.meal_based) && !Number.isInteger(qtyNum)) {
+        errors.original_quantity = t("food_validation_whole_meals");
+      }
+
+      if (!form.unit) {
+        errors.unit = t("food_validation_required");
+      }
+
+      if (form.unit && form.unit !== "meal" && String(form.meal_equivalent ?? "").trim() !== "") {
+        const eqNum = Number(form.meal_equivalent);
+        if (Number.isNaN(eqNum) || eqNum <= 0 || eqNum > 999999999.999) {
+          errors.meal_equivalent = t("food_validation_meal_equivalent");
+        }
+      }
+    } else {
+      const qtyText = String(form.quantity ?? "").trim();
+      if (!qtyText) errors.quantity = t("food_validation_required");
+      else if (qtyText.length > 255) errors.quantity = t("food_validation_max_length");
+    }
+
+    const prepDate = form.prep_datetime ? new Date(form.prep_datetime) : null;
+    if (form.prep_datetime && Number.isNaN(prepDate.getTime())) {
+      errors.prep_datetime = t("food_validation_required");
+    }
+
+    const expiryRaw = String(form.expiry_datetime ?? "").trim();
+    if (!editingId && !expiryRaw) {
+      errors.expiry_datetime = t("food_validation_required");
+    } else if (expiryRaw) {
+      const expiryDate = new Date(expiryRaw);
+      if (Number.isNaN(expiryDate.getTime())) {
+        errors.expiry_datetime = t("food_validation_required");
+      } else {
+        if (prepDate && !Number.isNaN(prepDate.getTime()) && expiryDate.getTime() < prepDate.getTime()) {
+          errors.expiry_datetime = t("food_validation_expiry_after_prep");
+        } else {
+          const unchangedOnEdit = Boolean(editingId) && expiryRaw === originalDatesRef.current.expiryLocal;
+          if (!unchangedOnEdit && expiryDate.getTime() <= Date.now()) {
+            errors.expiry_datetime = t("food_validation_expiry_future");
+          }
+        }
+      }
+    }
+
+    if (form.price !== "" && form.price !== null && form.price !== undefined) {
+      const priceNum = Number(form.price);
+      if (Number.isNaN(priceNum) || priceNum < 0) {
+        errors.price = t("food_validation_price");
+      }
+    }
+
+    if (!location) errors.location = t("food_validation_required");
+    else if (location.length > 255) errors.location = t("food_validation_max_length");
+
+    if (imageFile) {
+      const validType = imageFile.type
+        ? ALLOWED_IMAGE_TYPES.includes(imageFile.type)
+        : ALLOWED_IMAGE_EXT.test(imageFile.name);
+      if (!validType) errors.image = t("food_image_invalid_type");
+      else if (imageFile.size > MAX_IMAGE_BYTES) errors.image = t("food_image_too_large");
+    }
+
+    return errors;
+  };
+
   const submit = async (e) => {
     e.preventDefault();
-    const payload = {
-      ...form,
-      price: parseFloat(form.price) || 0,
-      pickup_latitude: form.pickup_latitude !== "" ? Number(form.pickup_latitude) : null,
-      pickup_longitude: form.pickup_longitude !== "" ? Number(form.pickup_longitude) : null,
-      meal_equivalent: form.meal_equivalent !== "" && form.unit !== "meal" ? Number(form.meal_equivalent) : null,
-      prep_datetime: form.prep_datetime ? new Date(form.prep_datetime).toISOString() : null,
-      expiry_datetime: form.expiry_datetime ? new Date(form.expiry_datetime).toISOString() : null,
-    };
-    if (structuredQuantity) delete payload.quantity;
-    else {
-      delete payload.original_quantity;
-      delete payload.unit;
+    if (submittingRef.current) return;
+
+    const clientErrors = validateClientForm();
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setFormError(t("food_fix_errors"));
+      formBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    setFieldErrors({});
+    setFormError("");
+    setConfirmDiscard(false);
+
+    const formData = new FormData();
+    formData.append("title", String(form.title).trim());
+    formData.append("description", String(form.description).trim());
+    formData.append("location", String(form.location).trim());
+    formData.append("price", form.price === "" || form.price === null ? "0" : String(Number(form.price) || 0));
+
+    if (form.category_id !== "" && form.category_id !== null) {
+      formData.append("category_id", String(form.category_id));
+    }
+    if (structuredQuantity) {
+      formData.append("original_quantity", String(form.original_quantity).trim());
+      formData.append("unit", String(form.unit));
+      if (form.unit !== "meal" && String(form.meal_equivalent ?? "").trim() !== "") {
+        formData.append("meal_equivalent", String(form.meal_equivalent).trim());
+      }
+    } else {
+      formData.append("quantity", String(form.quantity).trim());
+    }
+
+    if (form.prep_datetime) {
+      const prepIso = editingId && form.prep_datetime === originalDatesRef.current.prepLocal && originalDatesRef.current.prepIso
+        ? originalDatesRef.current.prepIso
+        : new Date(form.prep_datetime).toISOString();
+      formData.append("prep_datetime", prepIso);
+    }
+    if (form.expiry_datetime) {
+      const expiryIso = editingId && form.expiry_datetime === originalDatesRef.current.expiryLocal && originalDatesRef.current.expiryIso
+        ? originalDatesRef.current.expiryIso
+        : new Date(form.expiry_datetime).toISOString();
+      formData.append("expiry_datetime", expiryIso);
+    }
+
+    if (imageFile) {
+      formData.append("image", imageFile);
+    } else if (editingId && removeExistingImage) {
+      formData.append("remove_image", "1");
+    }
+
     try {
       if (editingId) {
-        await api.put(`/food/${editingId}`, payload);
-        toast.success("Updated");
+        formData.append("_method", "PUT");
+        await api.post(`/food/${editingId}`, formData);
+        toast.success(t("food_updated_success"));
       } else {
-        await api.post("/food", payload);
-        toast.success("Listing added");
+        await api.post("/food", formData);
+        toast.success(t("food_added_success"));
       }
-      setShowForm(false);
-      setEditingId(null);
-      setForm(EMPTY_FORM);
-      load();
+      resetFormState();
+      await load();
     } catch (err) {
-      handleError(err);
+      if (err.response?.data?.code === "DONOR_INACTIVE") {
+        onAccessDenied();
+        return;
+      }
+      if (err.response?.status === 413) {
+        const msg = t("donor_upload_too_large");
+        setFieldErrors({ image: msg });
+        setFormError(msg);
+        toast.error(msg);
+      } else if (err.response?.status === 422 && err.response?.data?.errors) {
+        const rawErrors = err.response.data.errors;
+        const mapped = {};
+        Object.entries(rawErrors).forEach(([field, messages]) => {
+          mapped[field] = Array.isArray(messages) ? messages.join(" ") : String(messages);
+        });
+        setFieldErrors(mapped);
+        const summary = formatApiError(rawErrors);
+        setFormError(summary);
+        toast.error(summary);
+      } else {
+        const msg = formatApiError(
+          err.response?.data?.errors ?? err.response?.data?.detail ?? err.response?.data?.message
+        ) || err.message || t("donor_save_failed");
+        setFormError(msg);
+        toast.error(msg);
+      }
+      formBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -247,29 +577,58 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
   };
 
   const openCreateForm = () => {
+    const initial = {
+      ...EMPTY_FORM,
+      location: orgAddress || "",
+    };
     setEditingId(null);
     setStructuredQuantity(true);
-    setForm({
-      ...EMPTY_FORM,
-      location: orgLocation?.address || "",
-      pickup_latitude: orgLocation?.latitude ?? "",
-      pickup_longitude: orgLocation?.longitude ?? "",
-    });
+    setForm(initial);
+    initialFormSnapshotRef.current = initial;
+    originalDatesRef.current = { prepLocal: "", prepIso: null, expiryLocal: "", expiryIso: null };
+    setImageFile(null);
+    setExistingImageUrl(null);
+    setRemoveExistingImage(false);
+    setFieldErrors({});
+    setFormError("");
+    setConfirmDiscard(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setShowForm(true);
   };
 
   const edit = (f) => {
+    const prepLocal = localDateTime(f.prep_datetime);
+    const expiryLocal = localDateTime(f.expiry_datetime);
+    const initial = {
+      title: f.title ?? "",
+      description: f.description ?? "",
+      quantity: f.quantity ?? "",
+      price: f.price ?? 0,
+      location: f.location ?? "",
+      category_id: f.category_id ?? "",
+      original_quantity: f.original_quantity != null ? Number(f.original_quantity).toString() : "",
+      unit: f.unit ?? "",
+      meal_equivalent: f.meal_equivalent != null && f.unit !== "meal" ? Number(f.meal_equivalent).toString() : "",
+      prep_datetime: prepLocal,
+      expiry_datetime: expiryLocal,
+    };
     setEditingId(f.id);
     setStructuredQuantity(f.original_quantity != null && Boolean(f.unit));
-    setForm({
-      title: f.title, description: f.description, quantity: f.quantity,
-      price: f.price, location: f.location, image_url: f.image_url || "",
-      pickup_latitude: f.pickup_latitude ?? "", pickup_longitude: f.pickup_longitude ?? "",
-      category_id: f.category_id ?? "", original_quantity: f.original_quantity ?? "", unit: f.unit ?? "",
-      meal_equivalent: f.meal_equivalent ?? "",
-      prep_datetime: localDateTime(f.prep_datetime), expiry_datetime: localDateTime(f.expiry_datetime),
-      storage_temp: f.storage_temp ?? "",
-    });
+    setForm(initial);
+    initialFormSnapshotRef.current = initial;
+    originalDatesRef.current = {
+      prepLocal,
+      prepIso: f.prep_datetime || null,
+      expiryLocal,
+      expiryIso: f.expiry_datetime || null,
+    };
+    setImageFile(null);
+    setExistingImageUrl(f.image_url || null);
+    setRemoveExistingImage(false);
+    setFieldErrors({});
+    setFormError("");
+    setConfirmDiscard(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setShowForm(true);
   };
 
@@ -313,6 +672,7 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
           <p className="text-gray-500 mt-1">{t("for_restaurants")}</p>
         </div>
         <button
+          type="button"
           onClick={openCreateForm}
           className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors"
           data-testid="add-food-btn"
@@ -427,22 +787,27 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
                     return (
                       <tr key={f.id} className="border-t border-gray-100 hover:bg-gray-50/50" data-testid={`listing-${f.id}`}>
                         <td className="p-4">
-                          <div className="font-medium text-gray-900">{f.title}</div>
-                          <div className="flex items-center gap-2 flex-wrap mt-1">
-                            {f.category && (
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-medium">
-                                {lang === "ar" ? f.category.category_name_ar : f.category.category_name}
-                              </span>
-                            )}
-                            {typeof f.requests_count === "number" && f.requests_count > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => filterRequestsByFood(f)}
-                                className="text-[11px] text-blue-700 hover:underline inline-flex items-center gap-1"
-                              >
-                                <Inbox size={12} /> {f.requests_count} {t("donor_requests_count")}
-                              </button>
-                            )}
+                          <div className="flex items-start gap-3">
+                            <FoodThumb src={f.image_url} alt={f.title} />
+                            <div className="min-w-0">
+                              <div className="font-medium text-gray-900">{f.title}</div>
+                              <div className="flex items-center gap-2 flex-wrap mt-1">
+                                {f.category && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-medium">
+                                    {lang === "ar" ? f.category.category_name_ar : f.category.category_name}
+                                  </span>
+                                )}
+                                {typeof f.requests_count === "number" && f.requests_count > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => filterRequestsByFood(f)}
+                                    className="text-[11px] text-blue-700 hover:underline inline-flex items-center gap-1"
+                                  >
+                                    <Inbox size={12} /> {f.requests_count} {t("donor_requests_count")}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="p-4 min-w-[200px]">
@@ -722,92 +1087,334 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
       )}
 
       {showForm && (
-        <Modal onClose={() => setShowForm(false)}>
-          <h3 className="text-xl font-semibold text-gray-900 mb-4">{editingId ? t("edit") : t("add_food")}</h3>
-          <form onSubmit={submit} className="space-y-4" data-testid="food-form">
-            <Input label={t("title")} required value={form.title} onChange={(v) => setForm({ ...form, title: v })} testid="food-title" />
-            <Input label={t("description")} required value={form.description} onChange={(v) => setForm({ ...form, description: v })} textarea testid="food-desc" />
-            {catalogError && <p role="alert" className="text-sm text-rose-700">
-              {t("donor_load_failed")} <button type="button" className="underline" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>{t("donor_retry")}</button>
-            </p>}
-            <Select label={t("donation_category")} value={form.category_id} required={!editingId} testid="food-category"
-              onChange={(v) => {
-                const mealBased = catalog?.categories.find((item) => String(item.category_id) === v)?.meal_based;
-                if (mealBased) setStructuredQuantity(true);
-                setForm({ ...form, category_id: v, unit: mealBased ? "meal" : form.unit,
-                  original_quantity: mealBased && form.unit !== "meal" ? "" : form.original_quantity });
-              }}>
-              <option value="">{t("donation_choose_category")}</option>
-              {catalog?.categories.map((category) => (
-                <option key={category.category_id} value={category.category_id}>{lang === "ar" ? category.category_name_ar : category.category_name}</option>
-              ))}
-            </Select>
-            {structuredQuantity ? (
-              <div className="grid grid-cols-2 gap-3">
-                <Input label={t("donation_original_quantity")} type="number" min={form.unit === "meal" ? "1" : "0.001"} max="999999999.999" step={form.unit === "meal" ? "1" : "0.001"} required
-                  value={form.original_quantity} onChange={(v) => setForm({ ...form, original_quantity: v })} testid="food-qty" />
-                <Select label={t("donation_unit")} required value={form.unit} testid="food-unit" onChange={(v) => setForm({ ...form, unit: v })}>
-                  <option value="">{t("donation_choose_unit")}</option>
-                  {catalog?.units.filter((unit) => unit === "meal" || !catalog.categories.find((item) => String(item.category_id) === String(form.category_id))?.meal_based)
-                    .map((unit) => <option key={unit} value={unit}>{t("donation_unit_" + unit)}</option>)}
-                </Select>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <Input label={t("quantity")} required value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} testid="food-qty" />
-                <button type="button" onClick={() => setStructuredQuantity(true)} className="text-sm text-rose-700 underline">{t("donation_define_quantity")}</button>
-              </div>
-            )}
-            {form.unit === "meal" && <p className="text-sm text-gray-600">{t("meal_capacity")}</p>}
-            {structuredQuantity && form.unit && form.unit !== "meal" && (
-              <Input
-                label={t("uncooked_meal_equivalent_label")}
-                type="number"
-                min="0.001"
-                step="0.5"
-                value={form.meal_equivalent}
-                onChange={(v) => setForm({ ...form, meal_equivalent: v })}
-                testid="food-meal-equivalent"
-              />
-            )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input label={t("donation_prep_datetime")} type="datetime-local" step="1"
-                value={form.prep_datetime} onChange={(v) => setForm({ ...form, prep_datetime: v })} testid="food-prep" />
-              <Input label={t("donation_expiry_datetime")} type="datetime-local" step="1" required
-                min={form.prep_datetime || localDateTime(new Date().toISOString())}
-                value={form.expiry_datetime} onChange={(v) => setForm({ ...form, expiry_datetime: v })} testid="food-expiry" />
-              <Input label={t("donation_storage_temp")} type="number" step="0.01"
-                value={form.storage_temp} onChange={(v) => setForm({ ...form, storage_temp: v })} testid="food-storage-temp" />
-              <Input label={t("price")} type="number" step="0.01" value={form.price} onChange={(v) => setForm({ ...form, price: v })} testid="food-price" />
-            </div>
-            <div className="space-y-2">
-              <Input label={t("donation_pickup_address")} required value={form.location} onChange={(v) => setForm({ ...form, location: v })} testid="food-loc" />
-              {orgLocation?.address && (
-                <button
-                  type="button"
-                  onClick={() => setForm({
-                    ...form,
-                    location: orgLocation.address,
-                    pickup_latitude: orgLocation.latitude ?? "",
-                    pickup_longitude: orgLocation.longitude ?? "",
-                  })}
-                  className="text-xs text-rose-700 underline"
+        <Modal
+          title={editingId ? t("edit") : t("add_food")}
+          onRequestClose={requestCloseForm}
+          closeLabel={t("close")}
+          disabledClose={submitting}
+        >
+          <form onSubmit={submit} noValidate className="flex flex-col flex-1 min-h-0" data-testid="food-form">
+            <div ref={formBodyRef} className="overflow-y-auto px-6 py-4 space-y-4 flex-1">
+              {confirmDiscard && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5"
+                  data-testid="food-discard-confirm"
                 >
-                  {t("donor_use_org_address")}: {orgLocation.address}
-                </button>
+                  <div className="text-sm font-semibold text-amber-950">{t("food_unsaved_changes_title")}</div>
+                  <p className="text-xs text-amber-900">{t("food_unsaved_changes_desc")}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDiscard(false)}
+                      className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-medium text-amber-950 hover:bg-amber-100"
+                      data-testid="food-keep-editing"
+                    >
+                      {t("food_keep_editing")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetFormState}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-xs font-medium text-white hover:bg-rose-700"
+                      data-testid="food-discard-close"
+                    >
+                      {t("food_discard_close")}
+                    </button>
+                  </div>
+                </div>
               )}
-              <LocationPicker
-                latitude={form.pickup_latitude}
-                longitude={form.pickup_longitude}
-                onChange={({ latitude, longitude }) => setForm({ ...form, pickup_latitude: latitude, pickup_longitude: longitude })}
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-start gap-2"
+                  data-testid="food-form-error"
+                >
+                  <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-600" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <Input
+                label={t("title")}
+                required
+                maxLength={255}
+                value={form.title}
+                onChange={(v) => updateField("title", v)}
+                error={fieldErrors.title}
+                testid="food-title"
               />
+              <Input
+                label={t("description")}
+                required
+                value={form.description}
+                onChange={(v) => updateField("description", v)}
+                error={fieldErrors.description}
+                textarea
+                testid="food-desc"
+              />
+
+              {catalogError && (
+                <p role="alert" className="text-sm text-rose-700">
+                  {t("donor_load_failed")}{" "}
+                  <button type="button" className="underline" onClick={() => setCatalogAttempt((a) => a + 1)}>
+                    {t("donor_retry")}
+                  </button>
+                </p>
+              )}
+
+              <Select
+                label={t("donation_category")}
+                value={form.category_id}
+                required={!editingId}
+                error={fieldErrors.category_id}
+                testid="food-category"
+                onChange={(v) => {
+                  const mealBased = catalog?.categories.find((item) => String(item.category_id) === v)?.meal_based;
+                  if (mealBased) setStructuredQuantity(true);
+                  setConfirmDiscard(false);
+                  setFormError("");
+                  setFieldErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.category_id;
+                    delete next.unit;
+                    delete next.original_quantity;
+                    return next;
+                  });
+                  setForm((prev) => ({
+                    ...prev,
+                    category_id: v,
+                    unit: mealBased ? "meal" : prev.unit,
+                    original_quantity: mealBased && prev.unit !== "meal" && prev.original_quantity !== "" && !Number.isInteger(Number(prev.original_quantity))
+                      ? ""
+                      : prev.original_quantity,
+                  }));
+                }}
+              >
+                <option value="">{t("donation_choose_category")}</option>
+                {catalog?.categories.map((category) => (
+                  <option key={category.category_id} value={category.category_id}>
+                    {lang === "ar" ? category.category_name_ar : category.category_name}
+                  </option>
+                ))}
+              </Select>
+
+              {structuredQuantity ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    label={t("donation_original_quantity")}
+                    type="number"
+                    min={form.unit === "meal" ? "1" : "0.001"}
+                    max="999999999.999"
+                    step={form.unit === "meal" ? "1" : "any"}
+                    required
+                    value={form.original_quantity}
+                    onChange={(v) => updateField("original_quantity", v)}
+                    error={fieldErrors.original_quantity}
+                    testid="food-qty"
+                  />
+                  <Select
+                    label={t("donation_unit")}
+                    required
+                    value={form.unit}
+                    error={fieldErrors.unit}
+                    testid="food-unit"
+                    onChange={(v) => updateField("unit", v)}
+                  >
+                    <option value="">{t("donation_choose_unit")}</option>
+                    {catalog?.units
+                      .filter((unit) => unit === "meal" || !catalog.categories.find((item) => String(item.category_id) === String(form.category_id))?.meal_based)
+                      .map((unit) => (
+                        <option key={unit} value={unit}>{t("donation_unit_" + unit)}</option>
+                      ))}
+                  </Select>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Input
+                    label={t("quantity")}
+                    required
+                    maxLength={255}
+                    value={form.quantity}
+                    onChange={(v) => updateField("quantity", v)}
+                    error={fieldErrors.quantity}
+                    testid="food-qty"
+                  />
+                  <button type="button" onClick={() => setStructuredQuantity(true)} className="text-sm text-rose-700 underline">
+                    {t("donation_define_quantity")}
+                  </button>
+                </div>
+              )}
+
+              {form.unit === "meal" && <p className="text-sm text-gray-600">{t("meal_capacity")}</p>}
+              {structuredQuantity && form.unit && form.unit !== "meal" && (
+                <Input
+                  label={t("uncooked_meal_equivalent_label")}
+                  type="number"
+                  min="0.001"
+                  step="any"
+                  value={form.meal_equivalent}
+                  onChange={(v) => updateField("meal_equivalent", v)}
+                  error={fieldErrors.meal_equivalent}
+                  testid="food-meal-equivalent"
+                />
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  label={t("donation_prep_datetime")}
+                  type="datetime-local"
+                  value={form.prep_datetime}
+                  onChange={(v) => updateField("prep_datetime", v)}
+                  error={fieldErrors.prep_datetime}
+                  testid="food-prep"
+                />
+                <Input
+                  label={t("donation_expiry_datetime")}
+                  type="datetime-local"
+                  required={!editingId}
+                  value={form.expiry_datetime}
+                  onChange={(v) => updateField("expiry_datetime", v)}
+                  error={fieldErrors.expiry_datetime}
+                  testid="food-expiry"
+                />
+              </div>
+
+              <Input
+                label={t("price")}
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.price}
+                onChange={(v) => updateField("price", v)}
+                error={fieldErrors.price}
+                testid="food-price"
+              />
+
+              <div className="space-y-1.5">
+                <Input
+                  label={t("donation_pickup_address")}
+                  required
+                  textarea
+                  rows={2}
+                  maxLength={255}
+                  placeholder={t("donation_pickup_address_placeholder")}
+                  value={form.location}
+                  onChange={(v) => updateField("location", v)}
+                  error={fieldErrors.location}
+                  testid="food-loc"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+                  <span>{t("donation_pickup_address_help")}</span>
+                  <span className="tabular-nums">{form.location.length}/255</span>
+                </div>
+                {orgAddress && (
+                  <button
+                    type="button"
+                    onClick={() => updateField("location", orgAddress)}
+                    className="text-xs text-rose-700 underline"
+                    data-testid="food-use-org-address"
+                  >
+                    {t("donor_use_org_address")}: {orgAddress}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2" data-testid="food-image-field">
+                <span className="text-sm font-medium text-gray-700 block">{t("food_image")}</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  onChange={handleImageSelect}
+                  disabled={submitting}
+                  className="sr-only"
+                  data-testid="food-image-input"
+                />
+                {(() => {
+                  const activePreview = imagePreviewUrl || (!removeExistingImage ? resolveMediaUrl(existingImageUrl) : null);
+                  if (activePreview) {
+                    return (
+                      <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2.5" data-testid="food-image-preview-box">
+                        <div className="relative h-44 w-full overflow-hidden rounded-lg bg-white border border-gray-100">
+                          <img
+                            src={activePreview}
+                            alt={form.title || t("food_image")}
+                            className="h-full w-full object-cover"
+                            data-testid="food-image-preview"
+                          />
+                        </div>
+                        {imageFile && (
+                          <p className="text-xs text-gray-600 truncate" data-testid="food-image-filename">
+                            {imageFile.name} ({(imageFile.size / (1024 * 1024)).toFixed(2)} MB)
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-rose-300 hover:text-rose-600 disabled:opacity-50"
+                            data-testid="food-image-replace"
+                          >
+                            <RefreshCw size={13} /> {t("food_image_replace")}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={handleRemoveImage}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            data-testid="food-image-remove"
+                          >
+                            <Trash2 size={13} /> {t("food_image_remove")}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`w-full rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors flex flex-col items-center gap-2 ${
+                        fieldErrors.image
+                          ? "border-rose-300 bg-rose-50/40 text-rose-700"
+                          : "border-gray-200 bg-gray-50/70 text-gray-600 hover:border-rose-300 hover:bg-rose-50/30"
+                      }`}
+                      data-testid="food-image-choose"
+                    >
+                      <Upload size={20} className="text-rose-500" />
+                      <span className="text-sm font-medium text-gray-800">{t("food_image_choose")}</span>
+                      <span className="text-xs text-gray-500">{t("food_image_hint")}</span>
+                    </button>
+                  );
+                })()}
+                {fieldErrors.image && (
+                  <p role="alert" className="text-xs text-rose-600" data-testid="food-image-error">
+                    {fieldErrors.image}
+                  </p>
+                )}
+              </div>
             </div>
-            <Input label={t("image_url")} value={form.image_url} onChange={(v) => setForm({ ...form, image_url: v })} testid="food-img" />
-            <div className="flex gap-2 pt-2">
-              <button type="submit" disabled={!catalog && structuredQuantity} className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium disabled:opacity-50" data-testid="food-save">
-                {t("save")}
+
+            <div className="flex gap-2 px-6 py-4 border-t border-gray-100 bg-gray-50/70 shrink-0">
+              <button
+                type="submit"
+                disabled={submitting || (!catalog && structuredQuantity)}
+                className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                data-testid="food-save"
+              >
+                {submitting && <Loader2 size={16} className="animate-spin" />}
+                {submitting ? (editingId ? t("food_saving") : t("food_adding")) : (editingId ? t("save") : t("add_food"))}
               </button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-5 rounded-xl border border-gray-200 hover:border-rose-300 text-gray-700 hover:text-rose-600">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={requestCloseForm}
+                className="px-5 py-3 rounded-xl border border-gray-200 bg-white hover:border-rose-300 text-gray-700 hover:text-rose-600 disabled:opacity-50"
+                data-testid="food-cancel"
+              >
                 {t("cancel")}
               </button>
             </div>
@@ -815,6 +1422,30 @@ function RestaurantOperations({ tab, orgLocation, onAccessDenied }) {
         </Modal>
       )}
     </>
+  );
+}
+
+function FoodThumb({ src, alt }) {
+  const [broken, setBroken] = useState(false);
+  const resolved = resolveMediaUrl(src);
+  useEffect(() => {
+    setBroken(false);
+  }, [resolved]);
+
+  if (!resolved || broken) {
+    return (
+      <div className="w-11 h-11 rounded-xl bg-gray-100 border border-gray-200/70 flex items-center justify-center text-gray-400 shrink-0">
+        <ImageIcon size={16} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={resolved}
+      alt={alt}
+      onError={() => setBroken(true)}
+      className="w-11 h-11 rounded-xl object-cover border border-gray-200/70 shrink-0 bg-gray-100"
+    />
   );
 }
 
@@ -827,26 +1458,81 @@ function StatCard({ label, value, accent }) {
   );
 }
 
-function Input({ label, value, onChange, type = "text", textarea, required, step, min, max, testid }) {
-  const cls = "w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none";
+function Input({ label, value, onChange, type = "text", textarea, rows = 3, required, step, min, max, maxLength, placeholder, error, testid }) {
+  const cls = `w-full border rounded-xl px-4 py-2.5 bg-white focus:ring-2 outline-none text-sm ${
+    error
+      ? "border-rose-400 focus:ring-rose-200 focus:border-rose-500"
+      : "border-gray-200 focus:ring-rose-200 focus:border-rose-400"
+  }`;
   return (
     <label className="block">
-      <span className="text-sm font-medium text-gray-700 mb-1.5 block">{label}</span>
+      <span className="text-sm font-medium text-gray-700 mb-1.5 block">
+        {label}
+        {required && <span className="text-rose-500 ms-0.5">*</span>}
+      </span>
       {textarea ? (
-        <textarea rows={3} required={required} value={value} onChange={(e) => onChange(e.target.value)} className={`${cls} resize-none`} data-testid={testid} />
+        <textarea
+          rows={rows}
+          required={required}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={Boolean(error)}
+          className={`${cls} resize-none`}
+          data-testid={testid}
+        />
       ) : (
-        <input type={type} step={step} min={min} max={max} required={required} value={value} onChange={(e) => onChange(e.target.value)} className={cls} data-testid={testid} />
+        <input
+          type={type}
+          step={step}
+          min={min}
+          max={max}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          required={required}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={Boolean(error)}
+          className={cls}
+          data-testid={testid}
+        />
+      )}
+      {error && (
+        <span role="alert" className="mt-1 block text-xs text-rose-600" data-testid={testid ? `${testid}-error` : undefined}>
+          {error}
+        </span>
       )}
     </label>
   );
 }
 
-function Select({ label, value, onChange, children, required, testid }) {
+function Select({ label, value, onChange, children, required, error, testid }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>
-      <select className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3" value={value}
-        onChange={(event) => onChange(event.target.value)} required={required} data-testid={testid}>{children}</select>
+      <span className="mb-1.5 block text-sm font-medium text-gray-700">
+        {label}
+        {required && <span className="text-rose-500 ms-0.5">*</span>}
+      </span>
+      <select
+        className={`w-full rounded-xl border bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 ${
+          error
+            ? "border-rose-400 focus:ring-rose-200 focus:border-rose-500"
+            : "border-gray-200 focus:ring-rose-200 focus:border-rose-400"
+        }`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required={required}
+        aria-invalid={Boolean(error)}
+        data-testid={testid}
+      >
+        {children}
+      </select>
+      {error && (
+        <span role="alert" className="mt-1 block text-xs text-rose-600" data-testid={testid ? `${testid}-error` : undefined}>
+          {error}
+        </span>
+      )}
     </label>
   );
 }
@@ -854,13 +1540,49 @@ function Select({ label, value, onChange, children, required, testid }) {
 function localDateTime(value) {
   if (!value) return "";
   const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function Modal({ children, onClose }) {
+function Modal({ title, children, onRequestClose, closeLabel, disabledClose = false }) {
+  const closeRef = useRef(onRequestClose);
+  closeRef.current = onRequestClose;
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeRef.current?.();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/30 flex items-start md:items-center justify-center p-4 overflow-auto" onClick={onClose}>
-      <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-xl my-8" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="food-modal-title"
+      data-testid="food-modal-backdrop"
+    >
+      <div className="bg-white rounded-2xl w-full max-w-xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-gray-100 shrink-0">
+          <h3 id="food-modal-title" className="text-xl font-semibold text-gray-900">
+            {title}
+          </h3>
+          <button
+            type="button"
+            disabled={disabledClose}
+            onClick={onRequestClose}
+            aria-label={closeLabel}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+            data-testid="food-modal-close"
+          >
+            <X size={18} />
+          </button>
+        </div>
         {children}
       </div>
     </div>

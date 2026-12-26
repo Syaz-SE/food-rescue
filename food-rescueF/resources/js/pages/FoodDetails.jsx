@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, MapPin, Clock, Package, ShieldCheck } from "lucide-react";
+import { ArrowLeft, MapPin, Clock, Package, ShieldCheck, Utensils } from "lucide-react";
 import { DashboardLayout, roleHome } from "../components/Layout";
 import LocationPicker from "../components/LocationPicker";
 import { ExpirationBadge, StatusBadge } from "../components/Status";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
-import { api, formatApiError } from "../lib/api";
+import { api, formatApiError, resolveMediaUrl } from "../lib/api";
 
 export default function FoodDetails() {
   const { id } = useParams();
@@ -28,6 +28,11 @@ export default function FoodDetails() {
   const [quantity, setQuantity] = useState("");
   const [expectedCollectionTime, setExpectedCollectionTime] = useState("");
   const [busy, setBusy] = useState(false);
+  const [imageBroken, setImageBroken] = useState(false);
+
+  useEffect(() => {
+    setImageBroken(false);
+  }, [food?.image_url]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -122,8 +127,17 @@ export default function FoodDetails() {
       </Link>
       <div className="grid lg:grid-cols-2 gap-10">
         <div>
-          <div className="aspect-[4/3] bg-gray-100 rounded-2xl overflow-hidden border border-gray-100">
-            {food.image_url && <img src={food.image_url} alt={food.title} className="w-full h-full object-cover" />}
+          <div className="aspect-[4/3] bg-gray-100 rounded-2xl overflow-hidden border border-gray-100 flex items-center justify-center">
+            {resolveMediaUrl(food.image_url) && !imageBroken ? (
+              <img
+                src={resolveMediaUrl(food.image_url)}
+                alt={food.title}
+                onError={() => setImageBroken(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Utensils size={48} className="text-gray-300" />
+            )}
           </div>
         </div>
         <div>

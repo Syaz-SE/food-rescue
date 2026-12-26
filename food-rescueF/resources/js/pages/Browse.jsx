@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { MapPin, Clock, Search, LocateFixed, ShieldCheck } from "lucide-react";
+import { MapPin, Clock, Search, LocateFixed, ShieldCheck, Utensils } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "../components/Layout";
 import { ExpirationBadge, StatusBadge } from "../components/Status";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
-import { api, formatApiError } from "../lib/api";
+import { api, formatApiError, resolveMediaUrl } from "../lib/api";
 
 export default function Browse() {
   const { t, lang } = useLang();
@@ -197,9 +197,7 @@ export default function Browse() {
             <Link key={f.id} to={`/food/${f.id}`} className="group" data-testid={`food-card-${f.id}`}>
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm group-hover:shadow-md transition-all overflow-hidden h-full flex flex-col">
                 <div className="h-48 w-full bg-gray-100 relative">
-                  {f.image_url && (
-                    <img src={f.image_url} alt={f.title} className="w-full h-full object-cover" />
-                  )}
+                  <FoodCardImage src={f.image_url} alt={f.title} />
                   <div className="absolute top-3 end-3 flex flex-col items-end gap-1">
                     <StatusBadge status={f.status} />
                     <ExpirationBadge condition={f.expiration_condition} secondsUntilExpiry={f.seconds_until_expiry} />
@@ -245,5 +243,29 @@ export function EmptyState({ text }) {
     <div className="py-20 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
       <p className="text-gray-400">{text}</p>
     </div>
+  );
+}
+
+function FoodCardImage({ src, alt }) {
+  const [broken, setBroken] = useState(false);
+  const resolved = resolveMediaUrl(src);
+  useEffect(() => {
+    setBroken(false);
+  }, [resolved]);
+
+  if (!resolved || broken) {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-gray-300">
+        <Utensils size={36} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={resolved}
+      alt={alt}
+      onError={() => setBroken(true)}
+      className="w-full h-full object-cover"
+    />
   );
 }

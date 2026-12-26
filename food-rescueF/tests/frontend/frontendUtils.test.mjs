@@ -7,11 +7,24 @@ import { saveRegisterDraft, getRegisterDraft, clearRegisterDraft } from '../../r
 
 const projectRoot = path.resolve(import.meta.dirname, '..', '..');
 
-// Mirror formatApiError directly from resources/js/lib/api.js (avoiding Vite import.meta.env outside Vite bundler)
+// Mirror resolveMediaUrl & formatApiError directly from resources/js/lib/api.js
 const apiSrc = fs.readFileSync(path.join(projectRoot, 'resources/js/lib/api.js'), 'utf8');
+const mediaMatch = apiSrc.match(/export function resolveMediaUrl[\s\S]+?\r?\n\}/);
+assert.ok(mediaMatch, 'resolveMediaUrl must be exported from resources/js/lib/api.js');
+const resolveMediaUrl = new Function('BASE', `return (${mediaMatch[0].replace(/^export\s+/, '')})`)('');
 const fnMatch = apiSrc.match(/export function formatApiError[\s\S]+$/);
 assert.ok(fnMatch, 'formatApiError must be exported from resources/js/lib/api.js');
 const formatApiError = new Function(`return (${fnMatch[0].replace(/^export\s+/, '')})`)();
+
+test('resolveMediaUrl allows safe http(s) and relative paths and rejects unsafe schemes', () => {
+  assert.equal(resolveMediaUrl(null), null);
+  assert.equal(resolveMediaUrl(''), null);
+  assert.equal(resolveMediaUrl('   '), null);
+  assert.equal(resolveMediaUrl('https://example.test/food.jpg'), 'https://example.test/food.jpg');
+  assert.equal(resolveMediaUrl('/storage/foods/abc-123.png'), '/storage/foods/abc-123.png');
+  assert.equal(resolveMediaUrl('javascript:alert(1)'), null);
+  assert.equal(resolveMediaUrl('//evil.test/x.png'), null);
+});
 
 test('formatApiError formats strings, arrays, Laravel validation error objects, and null safely', () => {
   assert.equal(formatApiError(null), 'Something went wrong. Please try again.');
