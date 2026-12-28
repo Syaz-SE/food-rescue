@@ -36,7 +36,7 @@ class Beneficiary extends Model
         'reviewed_at' => 'datetime',
     ];
 
-    protected $hidden = ['national_id', 'identity_front_path', 'identity_back_path', 'registration_document_path'];
+    protected $hidden = ['national_id', 'identity_front_path', 'identity_back_path', 'registration_document_path', 'official_letter_path'];
 
     public function reviewStatus(): string
     {

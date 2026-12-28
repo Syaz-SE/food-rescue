@@ -5,23 +5,31 @@ import { DocumentField } from "./DonorOrganizationForm";
 import { DonorStatus } from "./DonorRegistrationDetails";
 
 const inputClass = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-200 outline-none";
+
 const individualFields = [
   { name: "full_name", label: "users_full_name", maxLength: 255 },
+  { name: "national_id", label: "beneficiary_national_id", inputMode: "numeric", pattern: "[0-9٠-٩۰-۹]{6,20}", maxLength: 20 },
   { name: "family_members_count", label: "users_family_members_count", type: "number", min: 1, max: 65535 },
+  { name: "phone_number", label: "users_phone_number", type: "tel", inputMode: "tel", maxLength: 32 },
+  { name: "address", label: "beneficiary_home_address", maxLength: 500, multiline: true },
 ];
-const organizationFields = [
+
+const orgInfoFields = [
   { name: "org_name", label: "users_org_name", maxLength: 255 },
   { name: "license_number", label: "users_license_number", maxLength: 64 },
+  { name: "address", label: "beneficiary_org_address", maxLength: 500, multiline: true },
   { name: "people_served", label: "beneficiary_people_served", type: "number", min: 1, max: 2147483647, optional: true },
-  { name: "contact_person", label: "users_contact_person", maxLength: 255 },
-  { name: "email", label: "beneficiary_contact_email", type: "email", maxLength: 255, optional: true },
 ];
-const fields = [
+
+const responsiblePersonFields = [
+  { name: "contact_person", label: "users_contact_person", maxLength: 255 },
   { name: "national_id", label: "beneficiary_national_id", inputMode: "numeric", pattern: "[0-9٠-٩۰-۹]{6,20}", maxLength: 20 },
   { name: "phone_number", label: "users_phone_number", type: "tel", inputMode: "tel", maxLength: 32 },
-  { name: "address", label: "beneficiary_address", maxLength: 500, multiline: true },
+  { name: "email", label: "beneficiary_contact_email", type: "email", maxLength: 255, optional: true },
 ];
+
 const identityDocuments = ["identity_front", "identity_back"];
+const officialDocuments = ["registration_document", "official_letter"];
 
 export default function BeneficiaryRegistrationForm({ application, onSubmitted }) {
   const { t } = useLang();
@@ -36,7 +44,7 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
   const submitting = useRef(false);
 
   const association = ["association", "organization"].includes(type);
-  const documentNames = association ? [...identityDocuments, "registration_document"] : identityDocuments;
+  const documentNames = association ? [...officialDocuments, ...identityDocuments] : identityDocuments;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -73,6 +81,35 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
     }
   };
 
+  const renderFields = (fieldList) => fieldList.map((field) => {
+    const { name, label, optional, multiline, ...attrs } = field;
+    const errorId = "beneficiary-" + name + "-error";
+    const props = {
+      ...attrs, name, required: !optional, className: inputClass, defaultValue: profile?.[name] ?? "",
+      "aria-invalid": Boolean(errors[name]), "aria-describedby": errors[name] ? errorId : undefined,
+    };
+    return (
+      <label key={name} className="block min-w-0 space-y-1 text-sm font-medium">
+        <span>{t(label)} {!optional && <span aria-hidden="true" className="text-rose-600">*</span>}</span>
+        {multiline ? <textarea {...props} rows={2} /> : <input {...props} />}
+        {errors[name] && <span id={errorId} className="block text-rose-700">{formatApiError(errors[name])}</span>}
+      </label>
+    );
+  });
+
+  const renderDocs = (docKeys, identity) => docKeys.map((name) => (
+    <DocumentField
+      key={name}
+      name={name}
+      identity={identity}
+      file={files[name]}
+      onChange={(key, value) => setFiles((current) => ({ ...current, [key]: value }))}
+      uploaded={Boolean(documents[name])}
+      allowDownload={false}
+      invalid={Boolean(errors[name])}
+    />
+  ));
+
   return (
     <form className="space-y-5 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6"
       onSubmit={submit} aria-busy={saving} data-testid="beneficiary-registration-form">
@@ -91,32 +128,37 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
 
       {type && (
         <React.Fragment key={type}>
-          <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
-            <legend className="mb-3 font-medium text-gray-900">{t(association ? "beneficiary_organization_info" : "beneficiary_personal_info")}</legend>
-            {[...(association ? organizationFields : individualFields), ...fields].map((field) => {
-              const { name, label, optional, multiline, ...attrs } = field;
-              const errorId = "beneficiary-" + name + "-error";
-              const props = {
-                ...attrs, name, required: !optional, className: inputClass, defaultValue: profile?.[name] ?? "",
-                "aria-invalid": Boolean(errors[name]), "aria-describedby": errors[name] ? errorId : undefined,
-              };
-              return (
-                <label key={name} className="block min-w-0 space-y-1 text-sm font-medium">
-                  <span>{t(label)} {!optional && <span aria-hidden="true" className="text-rose-600">*</span>}</span>
-                  {multiline ? <textarea {...props} rows={2} /> : <input {...props} />}
-                  {errors[name] && <span id={errorId} className="block text-rose-700">{formatApiError(errors[name])}</span>}
-                </label>
-              );
-            })}
-          </fieldset>
-          <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
-            <legend className="mb-3 font-medium text-gray-900">{t("donor_documents")}</legend>
-            {documentNames.map((name) => (
-              <DocumentField key={name} name={name} identity={name !== "registration_document"} file={files[name]}
-                onChange={(key, value) => setFiles((current) => ({ ...current, [key]: value }))}
-                uploaded={Boolean(documents[name])} allowDownload={false} invalid={Boolean(errors[name])} />
-            ))}
-          </fieldset>
+          {association ? (
+            <>
+              <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
+                <legend className="mb-3 font-medium text-gray-900">{t("beneficiary_org_section")}</legend>
+                {renderFields(orgInfoFields)}
+              </fieldset>
+              <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
+                <legend className="mb-3 font-medium text-gray-900">{t("beneficiary_official_docs_section")}</legend>
+                {renderDocs(officialDocuments, false)}
+              </fieldset>
+              <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
+                <legend className="mb-3 font-medium text-gray-900">{t("beneficiary_responsible_section")}</legend>
+                {renderFields(responsiblePersonFields)}
+              </fieldset>
+              <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
+                <legend className="mb-3 font-medium text-gray-900">{t("beneficiary_responsible_identity_section")}</legend>
+                {renderDocs(identityDocuments, true)}
+              </fieldset>
+            </>
+          ) : (
+            <>
+              <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
+                <legend className="mb-3 font-medium text-gray-900">{t("beneficiary_personal_info")}</legend>
+                {renderFields(individualFields)}
+              </fieldset>
+              <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
+                <legend className="mb-3 font-medium text-gray-900">{t("donor_identity_images")}</legend>
+                {renderDocs(identityDocuments, true)}
+              </fieldset>
+            </>
+          )}
         </React.Fragment>
       )}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}

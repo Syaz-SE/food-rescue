@@ -17,28 +17,64 @@ use Illuminate\Validation\ValidationException;
 
 class FoodController extends Controller
 {
-    /** Public browse (available only by default). */
+    /** Public browse (available only by default, with category, status, expiration, and attribute filters). */
     public function index(Request $request)
     {
-        $query = Food::query()->with('restaurant');
+        $at = now();
+        $query = Food::query()->with(['restaurant', 'category'])->where('status', '!=', 'cancelled');
         $status = $request->query('status', 'available');
         if ($status === 'available') {
-            $query->requestable(now());
-        } elseif (in_array($status, Food::STATUSES, true)) {
-            $query->currentStatus($status, now());
+            $query->requestable($at);
+        } elseif ($status === 'reserved') {
+            $query->whereIn('status', ['reserved', 'partially_reserved'])->unexpired($at);
+        } elseif ($status === 'all') {
+            // Show all non-cancelled donations across statuses
+        } elseif (in_array($status, Food::STATUSES, true) && $status !== 'cancelled') {
+            $query->currentStatus($status, $at);
         } else {
             return response()->json([]);
         }
 
-        if ($q = $request->query('q')) {
+        if (($q = trim((string) $request->query('q', ''))) !== '') {
             $query->where(function ($w) use ($q) {
                 $w->where('title', 'like', "%$q%")
                   ->orWhere('description', 'like', "%$q%")
-                  ->orWhere('location', 'like', "%$q%");
+                  ->orWhere('location', 'like', "%$q%")
+                  ->orWhereHas('restaurant', fn ($r) => $r->where('full_name', 'like', "%$q%"));
             });
         }
+        if ($categoryId = $request->query('category_id')) {
+            $query->where('category_id', (int) $categoryId);
+        }
+        if ($expiration = $request->query('expiration')) {
+            if (in_array($expiration, ['valid', 'near_expiration', 'expired', 'unknown'], true)) {
+                $query->expiration($expiration, $at);
+            }
+        }
+        if ($unit = $request->query('unit')) {
+            if (in_array($unit, DonationQuantity::UNITS, true)) {
+                $query->where('unit', $unit);
+            }
+        }
+        if (($location = trim((string) $request->query('location', ''))) !== '') {
+            $query->where('location', 'like', "%$location%");
+        }
+        if (filter_var($request->query('free_only', false), FILTER_VALIDATE_BOOLEAN)) {
+            $query->where('price', '<=', 0);
+        }
 
-        return FoodResource::collection($query->latest()->get());
+        $sort = $request->query('sort', 'newest');
+        if ($sort === 'expiry') {
+            $query->orderByRaw('CASE WHEN expiry_datetime IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('expiry_datetime', 'asc')
+                ->latest();
+        } elseif ($sort === 'oldest') {
+            $query->oldest();
+        } else {
+            $query->latest();
+        }
+
+        return FoodResource::collection($query->get());
     }
 
     /** Restaurant: my listings. */

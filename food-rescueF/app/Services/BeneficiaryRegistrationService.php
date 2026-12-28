@@ -18,7 +18,7 @@ use Throwable;
 class BeneficiaryRegistrationService
 {
     public const DISK = 'beneficiary_documents';
-    public const DOCUMENTS = ['identity_front', 'identity_back', 'registration_document'];
+    public const DOCUMENTS = ['identity_front', 'identity_back', 'registration_document', 'official_letter'];
     public const PROFILE_FIELDS = [
         'beneficiary_type', 'full_name', 'phone_number', 'address', 'family_members_count',
         'org_name', 'license_number', 'contact_person', 'email', 'people_served',

@@ -31,6 +31,7 @@ Route::middleware('throttle:20,1')->prefix('beneficiary/registration')->group(fu
     Route::post('/', [BeneficiaryRegistrationController::class, 'submit']);
 });
 Route::get('/food', [FoodController::class, 'index']);
+Route::get('/food/categories', [FoodController::class, 'categories']);
 Route::get('/food/{id}', [FoodController::class, 'show'])->whereNumber('id');
 Route::get('/terms/current', [TermsController::class, 'current']);
 
@@ -59,7 +60,6 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Restaurant
     Route::middleware(['role:restaurant', 'terms.accepted'])->group(function () {
-        Route::get('/food/categories', [FoodController::class, 'categories']);
         Route::get('/food/mine', [FoodController::class, 'mine']);
         Route::post('/food', [FoodController::class, 'store']);
         Route::put('/food/{id}', [FoodController::class, 'update']);
@@ -73,10 +73,12 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
 
     // Beneficiary
     Route::middleware(['role:beneficiary', 'terms.accepted'])->group(function () {
+        Route::get('/beneficiary/daily-limit', [RequestController::class, 'dailyLimit']);
         Route::post('/requests', [RequestController::class, 'store']);
         Route::get('/requests/mine', [RequestController::class, 'mine']);
         Route::patch('/requests/{id}/cancel', [RequestController::class, 'cancel'])->whereNumber('id');
         Route::patch('/requests/{id}/receive', [RequestController::class, 'receive'])->whereNumber('id');
+        Route::post('/requests/{id}/rating', [RequestController::class, 'rate'])->whereNumber('id');
     });
 
     // Volunteer

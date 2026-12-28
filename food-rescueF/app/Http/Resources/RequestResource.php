@@ -33,6 +33,17 @@ class RequestResource extends JsonResource
             'notes' => $this->notes,
             'status' => $this->status,
             'delivery_status' => optional($delivery)->status,
+<<<<<<< Updated upstream
+=======
+            'delivery_updated_at' => optional($delivery?->updated_at)->toIso8601String(),
+            'rating' => $this->relationLoaded('rating') && $this->rating ? [
+                'id' => $this->rating->id,
+                'rating' => $this->rating->rating,
+                'feedback' => $this->rating->feedback,
+                'created_at' => optional($this->rating->created_at)->toIso8601String(),
+            ] : null,
+            'can_rate' => $this->status === 'completed' && !($this->relationLoaded('rating') && $this->rating),
+>>>>>>> Stashed changes
             'created_at' => optional($this->created_at)->toIso8601String(),
         ];
     }

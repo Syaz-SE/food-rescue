@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+<<<<<<< Updated upstream
 import { Plus, Edit2, Trash2, Package, Check, X } from "lucide-react";
+=======
+import { Plus, Edit2, Trash2, Package, Check, X, Truck, Lock, Inbox, Clock, MapPin, Phone, Star } from "lucide-react";
+>>>>>>> Stashed changes
 import { DashboardLayout } from "../components/Layout";
 import { StatusBadge } from "../components/Status";
 import { DonorStatus, donorOrganizationUrl, donorRegistrationPath } from "../components/DonorRegistrationDetails";
@@ -9,6 +13,7 @@ import { EmptyState } from "./Browse";
 import { useLang } from "../context/LangContext";
 import { useAuth } from "../context/AuthContext";
 import { api, formatApiError } from "../lib/api";
+import { formatQuantity } from "../lib/format";
 
 const EMPTY_FORM = {
   title: "", description: "", quantity: "", price: 0, location: "", image_url: "",
@@ -174,7 +179,7 @@ function RestaurantOperations({ tab, onAccessDenied }) {
     setForm({
       title: f.title, description: f.description, quantity: f.quantity,
       price: f.price, location: f.location, image_url: f.image_url || "",
-      category_id: f.category_id ?? "", original_quantity: f.original_quantity ?? "", unit: f.unit ?? "",
+      category_id: f.category_id ?? "", original_quantity: formatQuantity(f.original_quantity), unit: f.unit ?? "",
       prep_datetime: localDateTime(f.prep_datetime), expiry_datetime: localDateTime(f.expiry_datetime),
       storage_temp: f.storage_temp ?? "",
     });
@@ -279,11 +284,125 @@ function RestaurantOperations({ tab, onAccessDenied }) {
           {reqs.length === 0 ? (
             <EmptyState text={t("no_data")} />
           ) : (
+<<<<<<< Updated upstream
             <div className="space-y-3" data-testid="requests-inbox">
               {reqs.map((r) => (
                 <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-center gap-5 flex-wrap" data-testid={`inbox-${r.id}`}>
                   <div className="w-14 h-14 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                     <Package size={20} />
+=======
+            <div className="space-y-4" data-testid="requests-inbox">
+              {reqs.map((r) => {
+                const reqQty = r.requested_quantity != null ? Number(r.requested_quantity) : null;
+                const recQty = r.received_quantity != null ? Number(r.received_quantity) : 0;
+                const deliveryStage = r.delivery_status || (r.status === "completed" ? "delivered" : r.status);
+                const showDeliveryTrack = r.type === "delivery" && ["accepted", "in_progress", "completed"].includes(r.status);
+                const showPickupTrack = r.type === "pickup" && ["pending", "accepted", "completed"].includes(r.status);
+
+                return (
+                  <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4" data-testid={`inbox-${r.id}`}>
+                    <div className="flex items-start gap-4 flex-wrap">
+                      <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                        {r.type === "delivery" ? <Truck size={20} /> : <Package size={20} />}
+                      </div>
+                      <div className="flex-1 min-w-[220px]">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-gray-900">{r.food_title}</span>
+                          <StatusBadge status={r.status} />
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600">{t(r.type)}</span>
+                          {r.beneficiary_type && (
+                            <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                              {r.beneficiary_type === "organization" ? t("beneficiary_type_organization") : t("users_value_" + r.beneficiary_type)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm text-gray-600 mt-1.5 flex items-center gap-3 flex-wrap">
+                          <span><strong>{r.beneficiary_name}</strong></span>
+                          {r.beneficiary_phone && (
+                            <span className="inline-flex items-center gap-1 text-xs text-gray-500" dir="ltr">
+                              <Phone size={12} /> {r.beneficiary_phone}
+                            </span>
+                          )}
+                          {r.delivery_address && (
+                            <span className="inline-flex items-center gap-1 text-xs text-gray-500">
+                              <MapPin size={12} /> {r.delivery_address}
+                            </span>
+                          )}
+                        </div>
+
+                        {reqQty != null && (
+                          <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-gray-600">
+                            <span>
+                              {t("benefit_quantity")}: <strong className="text-gray-900">{formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {t("donor_receipt_progress")}: <strong className="text-emerald-700">{formatNum(recQty)} / {formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                            </span>
+                          </div>
+                        )}
+
+                        {r.notes && <p className="text-xs text-gray-500 mt-1.5">“{r.notes}”</p>}
+                        {r.rejection_reason && (
+                          <p className="text-xs text-rose-700 mt-1.5">{t("rejection_reason")}: {r.rejection_reason}</p>
+                        )}
+                        {r.rating && (
+                          <div className="mt-2 rounded-xl bg-amber-50/70 border border-amber-200/70 px-3 py-2 text-xs text-amber-900 space-y-1">
+                            <div className="inline-flex items-center gap-1 font-semibold">
+                              <Star size={13} className="fill-amber-400 text-amber-500" />
+                              <span>{t("service_rating")}: {r.rating.rating} / 5</span>
+                            </div>
+                            {r.rating.feedback && <p className="text-gray-700">“{r.rating.feedback}”</p>}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {r.status === "pending" && (
+                          <>
+                            <button onClick={() => decide(r.id, "accept")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`accept-${r.id}`}>
+                              <Check size={16} /> {t("accept")}
+                            </button>
+                            <button onClick={() => decide(r.id, "reject")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-gray-200 hover:border-rose-300 text-gray-700 hover:text-rose-600 text-sm font-medium" data-testid={`reject-${r.id}`}>
+                              <X size={16} /> {t("reject")}
+                            </button>
+                          </>
+                        )}
+                        {["accepted", "in_progress"].includes(r.status) && r.delivery_status !== "picked_up" && (
+                          <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
+                        )}
+                      </div>
+                    </div>
+
+                    {showDeliveryTrack && (
+                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`delivery-track-${r.id}`}>
+                        <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                          <span className="font-semibold text-gray-700 inline-flex items-center gap-1.5">
+                            <Truck size={14} className="text-rose-500" /> {t("donor_delivery_tracking")}
+                          </span>
+                          <span className="text-gray-600">
+                            {r.volunteer_name ? (
+                              <>
+                                {t("volunteer")}: <strong className="text-gray-900">{r.volunteer_name}</strong>
+                              </>
+                            ) : (
+                              <span className="text-amber-700 font-medium">{t("donor_awaiting_volunteer")}</span>
+                            )}
+                          </span>
+                        </div>
+                        <StatusTracker status={deliveryStage} />
+                      </div>
+                    )}
+
+                    {showPickupTrack && (
+                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`pickup-track-${r.id}`}>
+                        <div className="text-xs font-semibold text-gray-700 inline-flex items-center gap-1.5">
+                          <Package size={14} className="text-emerald-600" /> {t("donor_pickup_tracking")}
+                        </div>
+                        <PickupTracker status={r.status} />
+                      </div>
+                    )}
+>>>>>>> Stashed changes
                   </div>
                   <div className="flex-1 min-w-[200px]">
                     <div className="flex items-center gap-2 flex-wrap">

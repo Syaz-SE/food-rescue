@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
+import { formatQuantity } from "../lib/format";
 import { StatusBadge } from "./Status";
 
 const empty = { search: "", category_id: "", status: "", expiration: "", beneficiary_type: "", from: "", to: "" };
@@ -72,13 +73,13 @@ export default function AdminFoodMonitoring({ donations }) {
   ];
 
   const foodCells = (food) => [
-    food.id, food.title, category(food.category), food.donor_name, food.original_quantity ?? food.quantity,
-    food.reserved_quantity, food.received_quantity, food.remaining_quantity, unit(food.unit), date(food.prep_datetime),
+    food.id, food.title, category(food.category), food.donor_name, food.original_quantity != null ? formatQuantity(food.original_quantity) : food.quantity,
+    formatQuantity(food.reserved_quantity), formatQuantity(food.received_quantity), formatQuantity(food.remaining_quantity), unit(food.unit), date(food.prep_datetime),
     date(food.expiry_datetime), <Expiration food={food} />, <StatusBadge donation status={food.status} />, date(food.created_at), food.location,
   ];
   const requestCells = (row) => [
     row.id, row.beneficiary_organization || row.beneficiary_name, t("beneficiary_type_" + row.beneficiary_type),
-    "#" + row.food_id + " · " + row.food_title, category(row.category), row.requested_meals, date(row.created_at),
+    "#" + row.food_id + " · " + row.food_title, category(row.category), formatQuantity(row.requested_meals), date(row.created_at),
     <StatusBadge status={row.status} />, t(row.type), row.rejection_reason,
   ];
   const formOptions = [
@@ -102,8 +103,8 @@ export default function AdminFoodMonitoring({ donations }) {
               <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 {listColumns.map((key, index) => <Entry key={key} label={t(key)} value={(donations ? foodCells(detail) : requestCells(detail))[index]} />)}
                 {donations ? <Entry label={t("description")} value={detail.description} /> : <>
-                  <Entry label={t("quantity")} value={detail.requested_quantity && detail.requested_quantity + " " + unit(detail.unit)} />
-                  <Entry label={t("donation_received_quantity")} value={detail.received_quantity} />
+                  <Entry label={t("quantity")} value={detail.requested_quantity != null ? formatQuantity(detail.requested_quantity) + " " + unit(detail.unit) : null} />
+                  <Entry label={t("donation_received_quantity")} value={detail.received_quantity != null ? formatQuantity(detail.received_quantity) : null} />
                   <Entry label={t("delivery_address")} value={detail.delivery_address} />
                   <Entry label={t("notes")} value={detail.notes} />
                   <Entry label={t("volunteer")} value={detail.volunteer_name} />

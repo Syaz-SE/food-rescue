@@ -98,7 +98,7 @@ class BeneficiaryRegistrationTest extends TestCase
             'national_id' => '1234567890', 'people_served' => 27,
         ];
         $this->submit($user, $association + $this->beneficiaryIdentityImages())
-            ->assertUnprocessable()->assertJsonValidationErrors('registration_document');
+            ->assertUnprocessable()->assertJsonValidationErrors(['registration_document', 'official_letter']);
         $this->submit($user, array_replace($association, ['license_number' => '']) + $this->beneficiaryIdentityImages() + $this->license())
             ->assertUnprocessable()->assertJsonValidationErrors('license_number');
         $first = $this->submit($user, $association + $this->beneficiaryIdentityImages() + $this->license())
@@ -115,10 +115,14 @@ class BeneficiaryRegistrationTest extends TestCase
             ->assertJsonMissingPath('data.0.registration.reason');
         $this->requested('GET', $url, [], $admin)->assertOk()->assertJsonPath('profile.license_number', $association['license_number'])
             ->assertJsonPath('profile.contact_person', $association['contact_person'])->assertJsonPath('profile.email', $association['email'])
-            ->assertJsonPath('documents.registration_document', true);
+            ->assertJsonPath('documents.registration_document', true)
+            ->assertJsonPath('documents.official_letter', true);
         $response = $this->requested('GET', $url.'/documents/registration_document?version='.$version, [], $admin)->assertOk()
             ->assertHeader('content-type', 'application/pdf');
         $this->assertSame(self::PDF, $response->streamedContent());
+        $letterResponse = $this->requested('GET', $url.'/documents/official_letter?version='.$version, [], $admin)->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertSame(self::PDF, $letterResponse->streamedContent());
 
         $this->login($user->email, 'application-password')->assertForbidden()->assertJsonMissingPath('token')
             ->assertJsonPath('registration.review_status', Beneficiary::PENDING);
@@ -207,7 +211,10 @@ class BeneficiaryRegistrationTest extends TestCase
 
     private function license(): array
     {
-        return ['registration_document' => UploadedFile::fake()->createWithContent('license.pdf', self::PDF)];
+        return [
+            'registration_document' => UploadedFile::fake()->createWithContent('license.pdf', self::PDF),
+            'official_letter' => UploadedFile::fake()->createWithContent('official-letter.pdf', self::PDF),
+        ];
     }
 
     private function admin(): string

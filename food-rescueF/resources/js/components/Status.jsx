@@ -32,13 +32,18 @@ export function StatusBadge({ status, donation = false }) {
 }
 
 export function StatusTracker({ status }) {
-  const steps = ["accepted", "on_the_way", "picked_up", "delivered"];
+  const steps = [
+    { key: "accepted", labelKey: "delivery_step_accepted" },
+    { key: "on_the_way", labelKey: "delivery_step_on_the_way" },
+    { key: "picked_up", labelKey: "delivery_step_picked_up" },
+    { key: "delivered", labelKey: "delivery_step_delivered" },
+  ];
   const { t } = useLang();
-  const idx = steps.indexOf(status);
+  const idx = steps.findIndex((s) => s.key === status);
   return (
     <div className="flex items-center gap-2 w-full">
       {steps.map((s, i) => (
-        <React.Fragment key={s}>
+        <React.Fragment key={s.key}>
           <div className="flex flex-col items-center gap-1 flex-1">
             <div
               className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold ${
@@ -47,7 +52,11 @@ export function StatusTracker({ status }) {
             >
               {i + 1}
             </div>
+<<<<<<< Updated upstream
             <span className={`text-xs ${i <= idx ? "text-gray-900 font-medium" : "text-gray-400"}`}>{t(s)}</span>
+=======
+            <span className={`text-xs text-center ${i <= idx ? "text-gray-900 font-medium" : "text-gray-400"}`}>{t(s.labelKey)}</span>
+>>>>>>> Stashed changes
           </div>
           {i < steps.length - 1 && (
             <div className={`h-0.5 flex-1 ${i < idx ? "bg-rose-500" : "bg-gray-200"}`} />

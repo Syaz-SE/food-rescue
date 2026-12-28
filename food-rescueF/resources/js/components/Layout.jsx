@@ -4,6 +4,7 @@ import { Globe, LogOut, Utensils, LayoutDashboard, Package, Inbox, Truck, Search
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { api } from "../lib/api";
+import { formatQuantity } from "../lib/format";
 
 export function Topbar() {
   const { user, logout } = useAuth();
@@ -158,7 +159,7 @@ export function Topbar() {
                               {lang === "ar" ? n.data?.message_ar : n.data?.message_en || n.data?.message_ar}
                             </p>
                             {n.data?.food_id && <p className="mt-1 text-xs text-gray-600">
-                              {t("food_state_" + n.data.status)} · {t("donation_remaining_quantity")} {n.data.remaining_quantity ?? "—"}
+                              {t("food_state_" + n.data.status)} · {t("donation_remaining_quantity")} {n.data.remaining_quantity != null ? formatQuantity(n.data.remaining_quantity) : "—"}
                               {n.data.unit && " " + t("donation_unit_" + n.data.unit)}
                             </p>}
                             <span className="text-[11px] text-gray-400 mt-1 block">

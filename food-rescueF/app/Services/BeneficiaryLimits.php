@@ -28,6 +28,31 @@ class BeneficiaryLimits
         ];
     }
 
+    public function usedToday(int $userId, Carbon $at): float
+    {
+        $start = $at->copy()->utc()->startOfDay();
+
+        return (float) FoodRequest::query()
+            ->where('beneficiary_id', $userId)->where('requests.unit', 'meal')
+            ->where('requests.created_at', '>=', $start)->where('requests.created_at', '<', $start->copy()->addDay())
+            ->selectRaw("COALESCE(SUM(CASE
+                WHEN requests.status IN ('pending','accepted','in_progress')
+                THEN requests.requested_quantity ELSE COALESCE(requests.received_quantity, 0) END), 0) AS used")
+            ->value('used');
+    }
+
+    public function usageSummary(int $userId, ?Beneficiary $profile, Carbon $at): array
+    {
+        $summary = $this->describe($profile);
+        $used = (int) round($this->usedToday($userId, $at));
+        $effective = $summary['effective_limit'];
+
+        return $summary + [
+            'used_today' => $used,
+            'remaining_today' => $effective === null ? null : max(0, (int) floor($effective - $used)),
+        ];
+    }
+
     public function check(int $userId, ?Beneficiary $profile, int $meals, Carbon $at): void
     {
         $type = $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL;
@@ -37,14 +62,7 @@ class BeneficiaryLimits
             return;
         }
 
-        $start = $at->copy()->utc()->startOfDay();
-        $used = FoodRequest::query()
-            ->where('beneficiary_id', $userId)->where('requests.unit', 'meal')
-            ->where('requests.created_at', '>=', $start)->where('requests.created_at', '<', $start->copy()->addDay())
-            ->selectRaw("COALESCE(SUM(CASE
-                WHEN requests.status IN ('pending','accepted','in_progress')
-                THEN requests.requested_quantity ELSE COALESCE(requests.received_quantity, 0) END), 0) AS used")
-            ->value('used');
+        $used = $this->usedToday($userId, $at);
         $remaining = max(0, (int) floor($limit - $used));
         if ($meals > $remaining) {
             throw ValidationException::withMessages([

@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RequestResource;
 use App\Models\Beneficiary;
+use App\Models\BenefitRating;
 use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\User;
+use App\Models\Volunteer;
 use App\Services\BeneficiaryLimits;
 use App\Services\FoodAllocations;
 use Illuminate\Http\Request;
@@ -17,7 +19,18 @@ use Illuminate\Validation\ValidationException;
 
 class RequestController extends Controller
 {
+<<<<<<< Updated upstream
     private const RELATIONS = ['food.restaurant', 'food.category', 'beneficiary', 'delivery.volunteer'];
+=======
+    private const RELATIONS = ['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer', 'rating'];
+
+    public function dailyLimit(Request $request, BeneficiaryLimits $limits)
+    {
+        $user = $request->user();
+
+        return response()->json($limits->usageSummary($user->id, $user->beneficiary()->first(), now()));
+    }
+>>>>>>> Stashed changes
 
     public function store(Request $request, BeneficiaryLimits $limits, FoodAllocations $allocations)
     {
@@ -77,7 +90,35 @@ class RequestController extends Controller
 
     public function mine(Request $request)
     {
-        return RequestResource::collection(FoodRequest::with(self::RELATIONS)->where('beneficiary_id', $request->user()->id)->latest()->get());
+        $query = FoodRequest::with(self::RELATIONS)->where('beneficiary_id', $request->user()->id);
+
+        $scope = $request->query('scope');
+        if ($scope === 'active') {
+            $query->whereIn('status', ['pending', 'accepted', 'in_progress']);
+        } elseif ($scope === 'history') {
+            $query->whereIn('status', ['completed', 'rejected', 'cancelled']);
+        }
+
+        if ($status = $request->query('status')) {
+            if (in_array($status, FoodRequest::STATUSES, true)) {
+                $query->where('status', $status);
+            }
+        }
+        if ($type = $request->query('type')) {
+            if (in_array($type, ['pickup', 'delivery'], true)) {
+                $query->where('type', $type);
+            }
+        }
+        if (($q = trim((string) $request->query('q', ''))) !== '') {
+            $query->where(function ($w) use ($q) {
+                $w->whereHas('food', fn ($f) => $f->where('title', 'like', "%$q%"))
+                    ->orWhereHas('food.restaurant', fn ($r) => $r->where('full_name', 'like', "%$q%"))
+                    ->orWhere('delivery_address', 'like', "%$q%")
+                    ->orWhere('notes', 'like', "%$q%");
+            });
+        }
+
+        return RequestResource::collection($query->latest()->get());
     }
 
     public function forRestaurant(Request $request)
@@ -135,6 +176,46 @@ class RequestController extends Controller
             }
             $allocations->receive($food, $benefit, $received, $request->boolean('final'));
         });
+    }
+
+    public function rate(Request $request, int $id)
+    {
+        $data = $request->validate([
+            'rating' => ['required', 'integer', 'between:1,5'],
+            'feedback' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $benefit = DB::transaction(function () use ($request, $id, $data) {
+            $benefit = FoodRequest::with(['food', 'delivery', 'rating'])->lockForUpdate()->findOrFail($id);
+            abort_unless($benefit->beneficiary_id === $request->user()->id, 403);
+            abort_unless($benefit->status === 'completed', 409, 'Only completed benefit requests can be rated.');
+            abort_if($benefit->rating()->exists(), 409, 'This request has already been rated.');
+
+            $volunteerId = $benefit->delivery?->volunteer_id;
+            $feedback = isset($data['feedback']) && trim($data['feedback']) !== '' ? trim($data['feedback']) : null;
+
+            BenefitRating::create([
+                'request_id' => $benefit->id,
+                'beneficiary_id' => $request->user()->id,
+                'donor_id' => $benefit->food->user_id,
+                'volunteer_id' => $volunteerId,
+                'rating' => (int) $data['rating'],
+                'feedback' => $feedback,
+            ]);
+
+            if ($volunteerId !== null) {
+                $avg = BenefitRating::where('volunteer_id', $volunteerId)->avg('rating');
+                if ($avg !== null) {
+                    Volunteer::where('user_id', $volunteerId)->update(['rating_avg' => round((float) $avg, 2)]);
+                }
+            }
+
+            return $benefit;
+        }, 3);
+
+        return (new RequestResource($benefit->fresh()->load(self::RELATIONS)))
+            ->response()
+            ->setStatusCode(201);
     }
 
     private function change(int $id, callable $apply)

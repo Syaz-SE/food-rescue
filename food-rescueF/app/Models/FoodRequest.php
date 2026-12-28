@@ -53,4 +53,9 @@ class FoodRequest extends Model
     {
         return $this->hasOne(Delivery::class, 'request_id');
     }
+
+    public function rating()
+    {
+        return $this->hasOne(BenefitRating::class, 'request_id');
+    }
 }

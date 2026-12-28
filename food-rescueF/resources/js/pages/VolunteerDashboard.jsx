@@ -7,6 +7,7 @@ import { EmptyState } from "./Browse";
 import ReceiptForm from "../components/ReceiptForm";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
+import { formatQuantity } from "../lib/format";
 
 export default function VolunteerDashboard({ tab = "available" }) {
   const { t } = useLang();
@@ -99,7 +100,14 @@ export default function VolunteerDashboard({ tab = "available" }) {
                   </div>
                   <p className="text-sm text-gray-500 mt-1">{t("from")}: {r.request?.restaurant_name}</p>
                   <p className="text-sm text-gray-500">{t("to")}: {r.request?.delivery_address}</p>
-                  {r.request?.received_quantity != null && <p className="text-sm">{t("donation_received_quantity")} {r.request.received_quantity}</p>}
+                  {r.request?.requested_quantity != null && (
+                    <p className="text-sm text-gray-600 mt-1">
+                      {t("benefit_quantity")}: <strong>{formatQuantity(r.request.requested_quantity)} {r.request.unit ? t("donation_unit_" + r.request.unit) : ""}</strong>
+                      {r.request?.received_quantity != null && Number(r.request.received_quantity) > 0 && (
+                        <> · {t("delivered_quantity_label")}: <strong className="text-emerald-700">{formatQuantity(r.request.received_quantity)} {r.request.unit ? t("donation_unit_" + r.request.unit) : ""}</strong></>
+                      )}
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   {r.status === "on_the_way" && (
@@ -109,7 +117,7 @@ export default function VolunteerDashboard({ tab = "available" }) {
                   )}
                 </div>
               </div>
-              {r.status === "picked_up" && r.request && <div className="mt-3"><ReceiptForm benefit={r.request} action={t("mark_delivered")}
+              {r.status === "picked_up" && r.request && <div className="mt-3"><ReceiptForm benefit={r.request} label={t("deliver_total")} action={t("mark_delivered")}
                 onSave={(payload) => updateStatus(r.id, "delivered", payload)} /></div>}
               {r.status !== "cancelled" && <div className="mt-6 pt-6 border-t border-gray-100">
                 <StatusTracker status={r.status} />

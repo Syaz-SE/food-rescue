@@ -57,6 +57,8 @@ class BeneficiaryRegistrationController extends Controller
             'people_served' => ['nullable', 'integer', 'between:1,2147483647'],
             'registration_document' => ['sometimes', 'bail', 'required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png',
                 'extensions:pdf,jpg,jpeg,png', 'max:5120'],
+            'official_letter' => ['sometimes', 'bail', 'required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png',
+                'extensions:pdf,jpg,jpeg,png', 'max:5120'],
         ] : [
             'full_name' => ['required', 'string', 'max:255', 'regex:/\pL/u'],
             'family_members_count' => ['required', 'integer', 'between:1,65535'],
