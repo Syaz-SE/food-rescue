@@ -21,7 +21,8 @@ class HandoverOtpNotification extends BasePlatformNotification
         $this->benefitRequest->loadMissing('food');
         $title = $this->benefitRequest->food?->title ?? ('#'.$this->benefitRequest->food_id);
         $isDeliveryReceipt = $this->stage === 'beneficiary_delivery';
-        $isDonorNotification = $this->recipientRole === 'restaurant';
+        $isDonorPickup = $this->stage === 'donor_pickup';
+        $isDonorNotification = $this->recipientRole === 'restaurant' && !$isDonorPickup;
 
         $actionUrl = match ($this->recipientRole) {
             'restaurant' => '/restaurant/requests',
@@ -30,12 +31,19 @@ class HandoverOtpNotification extends BasePlatformNotification
         };
 
         $type = match (true) {
+            $isDonorPickup => 'donor_pickup_otp_ready',
             $isDonorNotification => 'donor_handover_otp_ready',
             $isDeliveryReceipt => 'delivery_receipt_otp_ready',
             default => 'handover_otp_ready',
         };
 
         [$titleAr, $titleEn, $msgAr, $msgEn] = match (true) {
+            $isDonorPickup => [
+                'رمز تسليم الطعام للمتطوع جاهز',
+                'Donor Pickup OTP Ready',
+                "رمز التحقق (OTP) لتسليم الطعام من جهتكم للمتطوع في الطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز في لوحة الطلبات.",
+                "Your pickup handover OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the volunteer to confirm food pickup.",
+            ],
             $isDonorNotification => [
                 'رمز تسليم التبرع جاهز للتحقق',
                 'Food Handover OTP Ready for Verification',

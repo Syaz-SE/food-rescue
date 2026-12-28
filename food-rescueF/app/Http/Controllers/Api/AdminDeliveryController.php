@@ -8,11 +8,13 @@ use App\Http\Resources\RequestResource;
 use App\Models\Delivery;
 use App\Models\Food;
 use App\Models\FoodRequest;
+use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Notifications\DeliveryAssignedNotification;
 use App\Notifications\RequestStatusNotification;
 use App\Services\MatchingService;
 use App\Services\NotificationDispatcher;
+use App\Services\RequestAuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -27,7 +29,7 @@ class AdminDeliveryController extends Controller
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $query = Delivery::with(['request.food.restaurant', 'request.beneficiary', 'volunteer']);
+        $query = Delivery::with(['request.food.restaurant', 'request.food.donorOrganization', 'request.beneficiary.beneficiary', 'volunteer']);
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
@@ -80,8 +82,8 @@ class AdminDeliveryController extends Controller
         $previousDelivery = null;
         $delivery = DB::transaction(function () use ($request, $foodId, $requestId, $data, &$previousDelivery) {
             // Always lock foods before requests to prevent AB-BA InnoDB deadlocks with cancel/receive endpoints.
-            $food = Food::lockForUpdate()->findOrFail($foodId);
-            $benefit = FoodRequest::with('food')->lockForUpdate()->findOrFail($requestId);
+            $food = Food::with('donorOrganization')->lockForUpdate()->findOrFail($foodId);
+            $benefit = FoodRequest::with(['food', 'beneficiary.beneficiary'])->lockForUpdate()->findOrFail($requestId);
             abort_unless($benefit->type === 'delivery', 422, 'Only delivery requests can be assigned to volunteers.');
             abort_unless(in_array($benefit->status, ['accepted', 'in_progress'], true) && $food->expirationCondition(now()) !== 'expired',
                 409, 'Request is not eligible for delivery assignment.');
@@ -106,18 +108,36 @@ class AdminDeliveryController extends Controller
             }
 
             $assignedAt = now();
-            $deadlineMinutes = (int) config('notifications.volunteer_acceptance_deadline_minutes', 30);
+            $deadlineMinutes = PlatformSetting::urgentMatchingConfig()['volunteer_acceptance_deadline_minutes'];
 
-            return $benefit->deliveries()->create([
+            $created = $benefit->deliveries()->create([
                 'volunteer_id' => $volunteer->id,
                 'status' => 'awaiting_acceptance',
                 'assigned_by' => $request->user()->id,
                 'assigned_at' => $assignedAt,
                 'acceptance_deadline_at' => $assignedAt->copy()->addMinutes($deadlineMinutes),
+                'pickup_address' => $food->location ?? $food->donorOrganization?->address,
+                'pickup_latitude' => $food->pickup_latitude ?? $food->donorOrganization?->latitude,
+                'pickup_longitude' => $food->pickup_longitude ?? $food->donorOrganization?->longitude,
+                'delivery_address' => $benefit->delivery_address ?? $benefit->beneficiary?->beneficiary?->address,
+                'delivery_latitude' => $benefit->delivery_latitude ?? $benefit->beneficiary?->beneficiary?->latitude,
+                'delivery_longitude' => $benefit->delivery_longitude ?? $benefit->beneficiary?->beneficiary?->longitude,
             ]);
+
+            RequestAuditLogger::record(
+                $benefit,
+                'volunteer_assigned',
+                $benefit->status,
+                $benefit->status,
+                $request->user(),
+                "Assigned volunteer {$volunteer->full_name} with {$deadlineMinutes}-minute acceptance window.",
+                ['delivery_id' => $created->id, 'volunteer_id' => $volunteer->id]
+            );
+
+            return $created;
         }, 3);
 
-        $delivery->load(['request.food.restaurant', 'request.beneficiary', 'volunteer']);
+        $delivery->load(['request.food.restaurant', 'request.food.donorOrganization', 'request.beneficiary.beneficiary', 'volunteer']);
         $dispatcher = app(NotificationDispatcher::class);
 
         if ($previousDelivery && $previousDelivery->volunteer && $previousDelivery->volunteer_id !== $delivery->volunteer_id) {

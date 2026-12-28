@@ -26,6 +26,12 @@ class Delivery extends Model
         'delivered_at',
         'declined_at',
         'decline_reason',
+        'pickup_address',
+        'pickup_latitude',
+        'pickup_longitude',
+        'delivery_address',
+        'delivery_latitude',
+        'delivery_longitude',
     ];
 
     protected $casts = [
@@ -35,6 +41,10 @@ class Delivery extends Model
         'picked_up_at' => 'datetime',
         'delivered_at' => 'datetime',
         'declined_at' => 'datetime',
+        'pickup_latitude' => 'decimal:6',
+        'pickup_longitude' => 'decimal:6',
+        'delivery_latitude' => 'decimal:6',
+        'delivery_longitude' => 'decimal:6',
     ];
 
     public function request()

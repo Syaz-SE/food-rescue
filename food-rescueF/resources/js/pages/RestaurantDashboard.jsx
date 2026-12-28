@@ -182,6 +182,16 @@ function RestaurantOperations({ tab, orgAddress, onAccessDenied, onFormOpenChang
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [otpInputs, setOtpInputs] = useState({});
   const [verifyingOtpId, setVerifyingOtpId] = useState(null);
+  const [donorPickupOtps, setDonorPickupOtps] = useState({});
+
+  const revealDonorPickupOtp = async (requestId) => {
+    try {
+      const { data } = await api.get(`/requests/${requestId}/donor-pickup-otp`);
+      setDonorPickupOtps((prev) => ({ ...prev, [requestId]: data }));
+    } catch (error) {
+      handleError(error);
+    }
+  };
 
   // Add/Edit form upload, validation, submission, and dirty-state tracking
   const [imageFile, setImageFile] = useState(null);
@@ -1044,6 +1054,29 @@ function RestaurantOperations({ tab, orgAddress, onAccessDenied, onFormOpenChang
                         )}
                       </div>
                     </div>
+
+                    {r.can_view_pickup_otp && (
+                      <div className="rounded-brand border border-amber-300 bg-status-warning-bg p-3.5 space-y-2" data-testid={`donor-pickup-otp-box-${r.id}`}>
+                        {donorPickupOtps[r.id] ? (
+                          <div>
+                            <span className="text-xs font-medium text-ikram-deep">{t("donor_pickup_otp_label")}: </span>
+                            <code dir="ltr" className="text-lg font-bold tracking-widest bg-ikram-surface px-2.5 py-0.5 rounded-brand-sm border border-amber-300" data-testid={`donor-pickup-otp-code-${r.id}`}>
+                              {donorPickupOtps[r.id].code}
+                            </code>
+                            <span className="block text-xs text-status-warning mt-1">{t("donor_pickup_otp_show_volunteer")}</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => revealDonorPickupOtp(r.id)}
+                            className="ikram-btn-secondary px-3 py-1.5 text-xs"
+                            data-testid={`donor-show-pickup-otp-${r.id}`}
+                          >
+                            {t("show_donor_pickup_otp")}
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {r.can_verify_handover_otp && (
                       <form onSubmit={(e) => verifyHandoverOtp(e, r.id)} className="rounded-brand border border-ikram-olive/45 bg-ikram-olive-soft p-3.5 flex flex-wrap items-center gap-3" data-testid={`handover-otp-form-${r.id}`}>

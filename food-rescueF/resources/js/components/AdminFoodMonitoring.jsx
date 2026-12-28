@@ -259,6 +259,26 @@ export default function AdminFoodMonitoring({ donations }) {
                 <h3 className="font-medium">{t("expiration_history")}</h3>
                 {detail.expiration_changes.map((change) => <p key={change.id}>{date(change.previous_expiry)} → {date(change.new_expiry)} · {date(change.created_at)}</p>)}
               </div>}
+              {!donations && detail.status_history?.length > 0 && (
+                <div className="space-y-2 border-t border-ikram-sage/35 pt-3 text-sm" data-testid="request-audit-history">
+                  <h3 className="font-semibold text-ikram-deep">{t("request_audit_history")}</h3>
+                  <ul className="space-y-1.5">
+                    {detail.status_history.map((item) => (
+                      <li key={item.id} className="rounded-brand bg-ikram-ivory border border-ikram-sage/35 px-3 py-2 text-xs text-ikram-deep flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold">{item.event_type}</span>
+                          <span className="mx-1.5 text-ikram-earth">·</span>
+                          <span>{item.from_status ? `${item.from_status} → ` : ""}{item.to_status}</span>
+                          <span className="mx-1.5 text-ikram-earth">·</span>
+                          <span className="text-ikram-earth">{item.actor_name || item.actor_role}</span>
+                          {item.notes && <p className="text-ikram-earth mt-0.5">{item.notes}</p>}
+                        </div>
+                        <span className="text-ikram-earth tabular-nums">{date(item.created_at)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>}
         </section>
       )}

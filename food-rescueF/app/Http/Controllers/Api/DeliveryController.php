@@ -15,14 +15,16 @@ use App\Notifications\DeliveryStageNotification;
 use App\Notifications\RequestStatusNotification;
 use App\Services\FoodAllocations;
 use App\Services\HandoverOtpService;
+use App\Services\MatchingService;
 use App\Services\NotificationDispatcher;
+use App\Services\RequestAuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class DeliveryController extends Controller
 {
-    private const RELATIONS = ['request.food.restaurant', 'request.beneficiary', 'volunteer'];
+    private const RELATIONS = ['request.food.restaurant', 'request.food.donorOrganization', 'request.beneficiary.beneficiary', 'volunteer'];
 
     public function available(Request $request)
     {
@@ -53,6 +55,9 @@ class DeliveryController extends Controller
                 $query->where('status', $status);
             }
         }
+        if ($request->boolean('history')) {
+            $query->whereIn('status', ['delivered', 'declined', 'cancelled']);
+        }
         if (($q = trim((string) $request->query('q', ''))) !== '') {
             $term = '%'.strtr(mb_strtolower($q), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
             $query->whereHas('request', function ($r) use ($term) {
@@ -70,18 +75,26 @@ class DeliveryController extends Controller
     {
         $foodId = FoodRequest::findOrFail($requestId)->food_id;
         $delivery = DB::transaction(function () use ($request, $requestId, $foodId) {
-            $food = Food::lockForUpdate()->findOrFail($foodId);
-            $benefit = FoodRequest::lockForUpdate()->findOrFail($requestId);
+            $food = Food::with('donorOrganization')->lockForUpdate()->findOrFail($foodId);
+            $benefit = FoodRequest::with('beneficiary.beneficiary')->lockForUpdate()->findOrFail($requestId);
             abort_unless($benefit->type === 'delivery' && $benefit->status === 'accepted'
                 && $food->expirationCondition(now()) !== 'expired', 400, 'Not ready for delivery');
             abort_if($benefit->deliveries()->whereIn('status', Delivery::ACTIVE_STATUSES)->exists(), 400, 'Already assigned');
 
+            $prevStatus = $benefit->status;
             $delivery = $benefit->deliveries()->create([
                 'volunteer_id' => $request->user()->id,
                 'status' => 'on_the_way',
                 'accepted_at' => now(),
+                'pickup_address' => $food->location ?? $food->donorOrganization?->address,
+                'pickup_latitude' => $food->pickup_latitude ?? $food->donorOrganization?->latitude,
+                'pickup_longitude' => $food->pickup_longitude ?? $food->donorOrganization?->longitude,
+                'delivery_address' => $benefit->delivery_address ?? $benefit->beneficiary?->beneficiary?->address,
+                'delivery_latitude' => $benefit->delivery_latitude ?? $benefit->beneficiary?->beneficiary?->latitude,
+                'delivery_longitude' => $benefit->delivery_longitude ?? $benefit->beneficiary?->beneficiary?->longitude,
             ]);
             $benefit->update(['status' => 'in_progress']);
+            RequestAuditLogger::record($benefit, 'volunteer_accepted', $prevStatus, 'in_progress', $request->user(), 'Volunteer claimed available delivery task.', ['delivery_id' => $delivery->id]);
 
             return $delivery;
         }, 3);
@@ -130,13 +143,16 @@ class DeliveryController extends Controller
             $delivery = Delivery::lockForUpdate()->findOrFail($initial->id);
             abort_unless($delivery->volunteer_id === $request->user()->id, 403, 'Not your delivery');
             abort_unless($delivery->status === 'awaiting_acceptance', 409, 'This assignment is not awaiting acceptance.');
+            abort_if($delivery->acceptance_deadline_at && $delivery->acceptance_deadline_at->isPast(), 409, 'The acceptance deadline for this delivery has expired.');
             abort_unless($food->expirationCondition(now()) !== 'expired', 409, 'This donation has expired.');
 
+            $prevStatus = $benefit->status;
             $delivery->update([
                 'status' => 'on_the_way',
                 'accepted_at' => now(),
             ]);
             $benefit->update(['status' => 'in_progress']);
+            RequestAuditLogger::record($benefit, 'volunteer_accepted', $prevStatus, 'in_progress', $request->user(), 'Volunteer accepted assigned delivery.', ['delivery_id' => $delivery->id]);
 
             return $delivery;
         }, 3);
@@ -173,7 +189,7 @@ class DeliveryController extends Controller
         return new DeliveryResource($delivery);
     }
 
-    public function declineAssignment(Request $request, int $deliveryId)
+    public function declineAssignment(Request $request, int $deliveryId, MatchingService $matching)
     {
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:1000'],
@@ -185,6 +201,7 @@ class DeliveryController extends Controller
             abort_unless($delivery->volunteer_id === $request->user()->id, 403, 'Not your delivery');
             abort_unless(in_array($delivery->status, ['awaiting_acceptance', 'on_the_way'], true), 409, 'Cannot decline after pickup.');
 
+            $prevStatus = $benefit->status;
             $delivery->update([
                 'status' => 'declined',
                 'declined_at' => now(),
@@ -194,11 +211,15 @@ class DeliveryController extends Controller
                 $benefit->update(['status' => 'accepted']);
             }
             $benefit->handoverOtps()->whereNull('verified_at')->delete();
+            RequestAuditLogger::record($benefit, 'volunteer_declined', $prevStatus, $benefit->status, $request->user(), $data['reason'], ['delivery_id' => $delivery->id]);
 
             return $delivery;
         }, 3);
 
         $delivery->load(self::RELATIONS);
+        $nextVolunteers = $delivery->request ? $matching->suggestVolunteersForRequest($delivery->request, $request->user()->id) : [];
+        $nextVolunteer = $nextVolunteers[0] ?? null;
+
         app(NotificationDispatcher::class)->sendToAdmins(
             new DeliveryAssignedNotification($delivery, 'declined', $data['reason']),
             dedupeKey: "delivery_declined:{$delivery->id}:admin",
@@ -207,7 +228,10 @@ class DeliveryController extends Controller
             subjectId: $delivery->id,
         );
 
-        return new DeliveryResource($delivery);
+        return response()->json(
+            (new DeliveryResource($delivery))->resolve($request)
+            + ['next_suggested_volunteer' => $nextVolunteer]
+        );
     }
 
     public function updateStatus(Request $request, int $deliveryId, FoodAllocations $allocations, HandoverOtpService $otpService)
@@ -247,6 +271,7 @@ class DeliveryController extends Controller
                 }
                 $benefit->update($updates);
                 $delivery->update(['status' => 'picked_up', 'picked_up_at' => now()]);
+                RequestAuditLogger::record($benefit, 'picked_up', $benefit->status, $benefit->status, $request->user(), 'Volunteer marked food picked up from donor.', ['delivery_id' => $delivery->id]);
                 $statusChanged = true;
 
                 return $delivery;
@@ -254,6 +279,7 @@ class DeliveryController extends Controller
 
             if ($next === 'in_delivery') {
                 $delivery->update(['status' => 'in_delivery']);
+                RequestAuditLogger::record($benefit, 'in_delivery', $benefit->status, $benefit->status, $request->user(), 'Volunteer marked delivery as in transit.', ['delivery_id' => $delivery->id]);
                 $statusChanged = true;
 
                 return $delivery;
@@ -264,17 +290,20 @@ class DeliveryController extends Controller
             if ($request->boolean('await_beneficiary_confirmation')) {
                 $benefit->update(['conflict_status' => 'open']);
                 $delivery->update(['status' => 'delivered', 'delivered_at' => now()]);
+                RequestAuditLogger::record($benefit, 'conflict_opened', $benefit->status, $benefit->status, $request->user(), 'Volunteer confirmed delivery awaiting beneficiary confirmation.', ['delivery_id' => $delivery->id]);
                 $statusChanged = true;
                 $awaitedBeneficiary = true;
 
                 return $delivery;
             }
 
+            $prevStatus = $benefit->status;
             $allocations->receive($food, $benefit, $received, $request->boolean('final'));
             if ($benefit->status !== 'completed') {
                 return $delivery;
             }
             $delivery->update(['status' => 'delivered', 'delivered_at' => now()]);
+            RequestAuditLogger::record($benefit, 'delivered', $prevStatus, 'completed', $request->user(), 'Volunteer completed food delivery.', ['delivery_id' => $delivery->id]);
             $statusChanged = true;
 
             return $delivery;
@@ -359,6 +388,27 @@ class DeliveryController extends Controller
         }
 
         return new DeliveryResource($delivery);
+    }
+
+    /**
+     * Requirement 5.3.5 & 6.2.1: Volunteer verifies the donor's 6-digit pickup OTP to confirm food pickup from donor.
+     */
+    public function confirmPickupOtp(Request $request, int $deliveryId, HandoverOtpService $otpService, FoodAllocations $allocations)
+    {
+        $data = $request->validate([
+            'otp' => ['required', 'string', 'size:6', 'regex:/\A[0-9]{6}\z/'],
+        ]);
+
+        $result = $otpService->verifyPickupByVolunteer($deliveryId, $data['otp'], $request->user(), $allocations);
+        if ($result['errors'] !== null) {
+            $firstMessage = collect($result['errors'])->flatten()->first() ?? 'Invalid donor pickup OTP.';
+            return response()->json([
+                'message' => $firstMessage,
+                'errors' => $result['errors'],
+            ], 422);
+        }
+
+        return new DeliveryResource($result['delivery']);
     }
 
     /**

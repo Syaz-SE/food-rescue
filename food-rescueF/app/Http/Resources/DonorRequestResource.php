@@ -43,6 +43,10 @@ class DonorRequestResource extends JsonResource
                     ($this->type === 'pickup' && $this->status === 'accepted')
                     || ($this->type === 'delivery' && $delivery?->status === 'on_the_way')
                 ),
+            'can_view_pickup_otp' => $this->handover_verified_at === null
+                && $food?->expirationCondition(now()) !== 'expired'
+                && $this->type === 'delivery'
+                && $delivery?->status === 'on_the_way',
             'rejection_reason' => $this->rejection_reason,
             'created_at' => optional($this->created_at)->toIso8601String(),
             'updated_at' => optional($this->updated_at)->toIso8601String(),

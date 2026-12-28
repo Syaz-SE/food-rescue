@@ -69,6 +69,7 @@ class VolunteerRegistrationController extends Controller
             'latitude' => ['nullable', 'numeric', 'between:-90,90', 'decimal:0,6'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180', 'decimal:0,6'],
             'vehicle_type' => ['nullable', 'string', 'max:64'],
+            'vehicle_capacity' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'has_refrigeration' => ['nullable', 'boolean'],
             'license_number' => ['nullable', 'string', 'max:64'],
             'identity_front' => $identity,

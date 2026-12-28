@@ -167,6 +167,7 @@ function OverviewGrid({ overview, t }) {
 function ComprehensiveLedger({ comprehensive, t }) {
   const q = comprehensive.quantities || {};
   const d = comprehensive.donations || {};
+  const rve = comprehensive.rescued_vs_expired || null;
   const items = [
     [t("donation_original_quantity"), q.original_quantity ?? 0],
     [t("donation_remaining_quantity"), q.remaining_quantity ?? 0],
@@ -178,17 +179,38 @@ function ComprehensiveLedger({ comprehensive, t }) {
     [t("donor_expired"), d.expired ?? 0],
   ];
   return (
-    <section className="ikram-card p-5 space-y-3">
-      <h2 className="font-bold font-heading text-ikram-deep">{t("comprehensive_quantity_ledger")}</h2>
-      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {items.map(([label, val]) => (
-          <div key={label} className="rounded-brand bg-ikram-ivory border border-ikram-sage/35 p-3">
-            <dt className="text-xs text-ikram-earth">{label}</dt>
-            <dd className="text-xl font-bold font-heading text-ikram-deep tabular-nums mt-1">{val}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <div className="space-y-6">
+      <section className="ikram-card p-5 space-y-3">
+        <h2 className="font-bold font-heading text-ikram-deep">{t("comprehensive_quantity_ledger")}</h2>
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {items.map(([label, val]) => (
+            <div key={label} className="rounded-brand bg-ikram-ivory border border-ikram-sage/35 p-3">
+              <dt className="text-xs text-ikram-earth">{label}</dt>
+              <dd className="text-xl font-bold font-heading text-ikram-deep tabular-nums mt-1">{val}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      {rve && (
+        <section className="ikram-card p-5 space-y-3" data-testid="rescued-vs-expired-card">
+          <h2 className="font-bold font-heading text-ikram-deep">{t("rescued_vs_expired_title")}</h2>
+          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-brand bg-status-success-bg border border-emerald-200 p-3.5">
+              <dt className="text-xs text-status-success">{t("rescued_meals_label")}</dt>
+              <dd className="text-2xl font-bold font-heading text-status-success tabular-nums mt-1">{rve.rescued_meals}</dd>
+            </div>
+            <div className="rounded-brand bg-status-danger-bg border border-red-200 p-3.5">
+              <dt className="text-xs text-status-danger">{t("expired_meals_label")}</dt>
+              <dd className="text-2xl font-bold font-heading text-status-danger tabular-nums mt-1">{rve.expired_meals}</dd>
+            </div>
+            <div className="rounded-brand bg-ikram-olive-soft border border-ikram-sage/50 p-3.5">
+              <dt className="text-xs text-ikram-deep">{t("rescue_rate_label")}</dt>
+              <dd className="text-2xl font-bold font-heading text-ikram-olive tabular-nums mt-1">{rve.rescue_rate_pct}%</dd>
+            </div>
+          </dl>
+        </section>
+      )}
+    </div>
   );
 }
 

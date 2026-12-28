@@ -10,6 +10,7 @@ import { Protected } from "./components/Protected";
 
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
+import ForgotPassword from "./pages/ForgotPassword";
 import Register from "./pages/Register";
 import Browse from "./pages/Browse";
 import FoodDetails from "./pages/FoodDetails";
@@ -38,6 +39,7 @@ function App() {
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/register" element={<Register />} />
               <Route path="/donor/registration" element={<DonorApplication />} />
               <Route path="/beneficiary/registration" element={<BeneficiaryApplication />} />
@@ -57,6 +59,7 @@ function App() {
 
             <Route path="/volunteer" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="available" /></Protected>} />
             <Route path="/volunteer/mine" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="mine" /></Protected>} />
+            <Route path="/volunteer/history" element={<Protected roles={["volunteer"]}><VolunteerDashboard tab="history" /></Protected>} />
 
             <Route path="/admin" element={<Protected roles={["admin"]}><AdminDashboard tab="overview" /></Protected>} />
             <Route path="/admin/users" element={<Protected roles={["admin"]}><AdminUsers /></Protected>} />

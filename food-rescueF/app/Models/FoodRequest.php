@@ -47,6 +47,8 @@ class FoodRequest extends Model
         'expected_collection_time',
         'handover_verified_at',
         'handover_verified_by',
+        'admin_reminder_count',
+        'last_admin_reminder_at',
     ];
 
     protected $casts = [
@@ -62,6 +64,8 @@ class FoodRequest extends Model
         'approved_at' => 'datetime',
         'expected_collection_time' => 'datetime',
         'handover_verified_at' => 'datetime',
+        'last_admin_reminder_at' => 'datetime',
+        'admin_reminder_count' => 'integer',
         'auto_approved' => 'boolean',
     ];
 
@@ -108,6 +112,11 @@ class FoodRequest extends Model
     public function feedback()
     {
         return $this->hasMany(BeneficiaryFeedback::class, 'request_id');
+    }
+
+    public function statusHistories()
+    {
+        return $this->hasMany(RequestStatusHistory::class, 'request_id')->orderBy('created_at')->orderBy('id');
     }
 
     /**

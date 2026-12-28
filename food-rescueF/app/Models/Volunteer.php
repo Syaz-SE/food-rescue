@@ -18,6 +18,7 @@ class Volunteer extends Model
     protected $fillable = [
         'full_name',
         'vehicle_type',
+        'vehicle_capacity',
         'has_refrigeration',
         'license_number',
         'phone_number',
@@ -28,6 +29,7 @@ class Volunteer extends Model
     ];
 
     protected $casts = [
+        'vehicle_capacity' => 'integer',
         'has_refrigeration' => 'boolean',
         'rating_avg' => 'decimal:2',
         'national_id' => 'encrypted',

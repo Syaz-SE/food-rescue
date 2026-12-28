@@ -221,4 +221,69 @@ class Food extends Model
             ->whereHas('delivery', fn (Builder $d) => $d->whereIn('status', ['picked_up', 'in_delivery']))
             ->exists();
     }
+
+    public function quantityLedger(): array
+    {
+        if ($this->original_quantity === null) {
+            return [
+                'original' => null,
+                'available' => null,
+                'reserved' => null,
+                'picked_up' => null,
+                'delivered' => null,
+                'cumulative_collected' => null,
+                'meal_equivalent' => $this->meal_equivalent !== null ? (float) $this->meal_equivalent : null,
+                'is_balanced' => true,
+            ];
+        }
+
+        $original = round((float) $this->original_quantity, 3);
+        $available = round((float) ($this->remaining_quantity ?? 0), 3);
+        $delivered = round((float) ($this->received_quantity ?? 0), 3);
+        $cumulativeCollected = round((float) ($this->collected_quantity ?? 0), 3);
+        $inTransit = round(max(0.0, min((float) ($this->reserved_quantity ?? 0), $cumulativeCollected - $delivered)), 3);
+        $reservedPendingPickup = round(max(0.0, (float) ($this->reserved_quantity ?? 0) - $inTransit), 3);
+        $sum = round($available + $reservedPendingPickup + $inTransit + $delivered, 3);
+        $isTerminal = in_array($this->status, ['cancelled', 'expired'], true);
+
+        return [
+            'original' => $original,
+            'available' => $available,
+            'reserved' => $reservedPendingPickup,
+            'picked_up' => $inTransit,
+            'delivered' => $delivered,
+            'cumulative_collected' => $cumulativeCollected,
+            'meal_equivalent' => $this->meal_equivalent !== null
+                ? (float) $this->meal_equivalent
+                : DonationQuantity::mealEquivalent($original, $this->unit),
+            'is_balanced' => $isTerminal || abs($sum - $original) <= 0.002,
+        ];
+    }
+
+    public function unifiedStatus(Carbon $at): string
+    {
+        $current = $this->currentStatus($at);
+        if (in_array($current, ['cancelled', 'expired'], true)) {
+            return $current;
+        }
+        if ($this->original_quantity === null) {
+            return match ($current) {
+                'completed' => 'fully_delivered',
+                'reserved' => 'fully_reserved',
+                'partially_reserved', 'partially_received' => 'partially_available',
+                default => 'available',
+            };
+        }
+
+        $original = (float) $this->original_quantity;
+        $available = (float) ($this->remaining_quantity ?? 0);
+        $delivered = (float) ($this->received_quantity ?? 0);
+
+        return match (true) {
+            $delivered >= $original && $original > 0 => 'fully_delivered',
+            $available >= $original => 'available',
+            $available > 0 && $available < $original => 'partially_available',
+            default => 'fully_reserved',
+        };
+    }
 }

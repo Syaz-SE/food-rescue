@@ -188,6 +188,7 @@ export function AdminVolunteerDetails() {
                   ["email", record.account_email],
                   ["users_address", record.address],
                   ["users_vehicle_type", record.profile?.vehicle_type],
+                  ["volunteer_vehicle_capacity", record.profile?.vehicle_capacity != null ? String(record.profile.vehicle_capacity) : null],
                   ["volunteer_driving_license_number", record.profile?.license_number],
                   ["users_has_refrigeration", record.profile?.has_refrigeration ? t("users_yes") : t("users_no")],
                   ["users_availability_status", t("users_value_" + (record.availability_status || "available"))],

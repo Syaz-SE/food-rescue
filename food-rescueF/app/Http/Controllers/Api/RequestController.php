@@ -18,6 +18,7 @@ use App\Services\BeneficiaryLimits;
 use App\Services\FoodAllocations;
 use App\Services\HandoverOtpService;
 use App\Services\NotificationDispatcher;
+use App\Services\RequestAuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -96,7 +97,7 @@ class RequestController extends Controller
                 ? ($data['delivery_longitude'] ?? $profile?->longitude)
                 : null;
 
-            return $food->requests()->create([
+            $created = $food->requests()->create([
                 'beneficiary_id' => $user->id,
                 'beneficiary_type' => $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL,
                 'type' => $data['type'],
@@ -109,6 +110,9 @@ class RequestController extends Controller
                 'requested_quantity' => $quantity,
                 'unit' => $food->unit,
             ]);
+            RequestAuditLogger::record($created, 'created', null, 'pending', $user, 'Beneficiary submitted benefit request.');
+
+            return $created;
         }, 3);
 
         $benefit->load(self::RELATIONS);
@@ -202,8 +206,10 @@ class RequestController extends Controller
         $benefit = $this->changeModel($id, function (Food $food, FoodRequest $benefit) use ($request, $allocations) {
             abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
             abort_unless($benefit->status === 'pending', 400, 'Request already handled');
+            $prevStatus = $benefit->status;
             $allocations->reserve($food, $benefit);
             $benefit->update(['approved_by' => $request->user()->id, 'approved_at' => now()]);
+            RequestAuditLogger::record($benefit, 'accepted', $prevStatus, 'accepted', $request->user(), 'Donor accepted benefit request.');
         });
 
         $benefit->load(['food.restaurant', 'food.category', 'beneficiary', 'delivery.volunteer']);
@@ -230,7 +236,9 @@ class RequestController extends Controller
         $benefit = $this->changeModel($id, function (Food $food, FoodRequest $benefit) use ($request, $data) {
             abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
             abort_unless($benefit->status === 'pending', 400, 'Request already handled');
+            $prevStatus = $benefit->status;
             $benefit->update(['status' => 'rejected', 'rejection_reason' => $data['reason'] ?? null]);
+            RequestAuditLogger::record($benefit, 'rejected', $prevStatus, 'rejected', $request->user(), $data['reason'] ?? null);
         });
 
         $benefit->load(['food.restaurant', 'food.category', 'beneficiary', 'delivery.volunteer']);
@@ -254,6 +262,43 @@ class RequestController extends Controller
             $otpService->revealForRecipient($benefit, $request->user()),
             headers: ['Cache-Control' => 'private, no-store']
         );
+    }
+
+    public function donorPickupOtp(Request $request, int $id, HandoverOtpService $otpService)
+    {
+        $benefit = FoodRequest::with(['food', 'delivery'])->findOrFail($id);
+
+        return response()->json(
+            $otpService->revealDonorPickupOtp($benefit, $request->user()),
+            headers: ['Cache-Control' => 'private, no-store']
+        );
+    }
+
+    public function history(Request $request, int $id)
+    {
+        $benefit = FoodRequest::with(['food', 'deliveries', 'statusHistories.actor'])->findOrFail($id);
+        $user = $request->user();
+        $isAllowed = $user->role === 'admin'
+            || ($user->role === 'restaurant' && $benefit->food?->user_id === $user->id)
+            || ($user->role === 'beneficiary' && $benefit->beneficiary_id === $user->id)
+            || ($user->role === 'volunteer' && $benefit->deliveries->contains('volunteer_id', $user->id));
+        abort_unless($isAllowed, 403, 'You are not authorized to view this request history.');
+
+        return response()->json([
+            'request_id' => $benefit->id,
+            'history' => $benefit->statusHistories->map(fn ($h) => [
+                'id' => $h->id,
+                'event_type' => $h->event_type,
+                'from_status' => $h->from_status,
+                'to_status' => $h->to_status,
+                'actor_id' => $h->actor_id,
+                'actor_role' => $h->actor_role,
+                'actor_name' => $h->actor?->full_name,
+                'notes' => $h->notes,
+                'metadata' => $h->metadata,
+                'created_at' => $h->created_at?->toIso8601String(),
+            ])->values(),
+        ], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function confirmHandoverOtp(Request $request, int $id, HandoverOtpService $otpService, FoodAllocations $allocations)

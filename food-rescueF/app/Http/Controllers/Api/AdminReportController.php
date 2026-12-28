@@ -10,6 +10,7 @@ use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\MatchingRecommendation;
 use App\Models\User;
+use App\Support\DonationQuantity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -27,10 +28,17 @@ class AdminReportController extends Controller
         'volunteer_performance',
     ];
 
-    public function comprehensiveStats()
+    public function comprehensiveStats(Request $request)
     {
+        $params = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => $request->filled('from') ? ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'] : ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $from = isset($params['from']) ? Carbon::parse($params['from'], 'UTC')->startOfDay() : null;
+        $to = isset($params['to']) ? Carbon::parse($params['to'], 'UTC')->addDay()->startOfDay() : null;
+
         $now = now();
-        $foods = Food::all();
+        $foods = $this->applyDateRange(Food::query(), $from, $to)->get();
         $donationCounts = [
             'total' => $foods->count(),
             'available' => 0,
@@ -42,6 +50,8 @@ class AdminReportController extends Controller
             'expired' => 0,
             'near_expiration' => 0,
         ];
+        $rescuedMeals = 0.0;
+        $expiredMeals = 0.0;
         foreach ($foods as $food) {
             $effective = $food->currentStatus($now);
             if (array_key_exists($effective, $donationCounts)) {
@@ -49,6 +59,16 @@ class AdminReportController extends Controller
             }
             if ($food->expirationCondition($now) === 'near_expiration' && in_array($food->status, Food::LIVE, true)) {
                 $donationCounts['near_expiration']++;
+            }
+            $deliveredQty = (float) ($food->received_quantity ?? 0);
+            if ($deliveredQty > 0) {
+                $rescuedMeals += DonationQuantity::mealEquivalent($deliveredQty, $food->unit) ?? $deliveredQty;
+            }
+            if ($effective === 'expired') {
+                $unrescuedQty = max(0.0, (float) ($food->original_quantity ?? 0) - $deliveredQty);
+                if ($unrescuedQty > 0) {
+                    $expiredMeals += DonationQuantity::mealEquivalent($unrescuedQty, $food->unit) ?? $unrescuedQty;
+                }
             }
         }
 
@@ -62,12 +82,27 @@ class AdminReportController extends Controller
             'meal_equivalent_total' => round((float) $foods->sum('meal_equivalent'), 3),
         ];
 
-        $reqByStatus = FoodRequest::selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
-        $delByStatus = Delivery::selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+        $reqQuery = $this->applyDateRange(FoodRequest::query(), $from, $to);
+        $reqByStatus = (clone $reqQuery)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+        $delByStatus = $this->applyDateRange(Delivery::query(), $from, $to)
+            ->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+
+        $rescuedTotal = round($rescuedMeals, 3);
+        $expiredTotal = round($expiredMeals, 3);
+        $rescueDenom = $rescuedTotal + $expiredTotal;
 
         return response()->json([
+            'from' => $params['from'] ?? null,
+            'to' => $params['to'] ?? null,
             'donations' => $donationCounts,
             'quantities' => $quantityTotals,
+            'rescued_vs_expired' => [
+                'rescued_meals' => $rescuedTotal,
+                'expired_meals' => $expiredTotal,
+                'rescue_rate_pct' => $rescueDenom > 0 ? round(($rescuedTotal / $rescueDenom) * 100, 1) : 100.0,
+                'completed_donations' => $donationCounts['completed'],
+                'expired_donations' => $donationCounts['expired'],
+            ],
             'requests' => [
                 'total' => (int) $reqByStatus->sum(),
                 'pending' => (int) ($reqByStatus['pending'] ?? 0),
@@ -76,8 +111,8 @@ class AdminReportController extends Controller
                 'completed' => (int) ($reqByStatus['completed'] ?? 0),
                 'rejected' => (int) ($reqByStatus['rejected'] ?? 0),
                 'cancelled' => (int) ($reqByStatus['cancelled'] ?? 0),
-                'auto_approved' => FoodRequest::where('auto_approved', true)->count(),
-                'open_conflicts' => FoodRequest::where('conflict_status', 'open')->count(),
+                'auto_approved' => (clone $reqQuery)->where('auto_approved', true)->count(),
+                'open_conflicts' => (clone $reqQuery)->where('conflict_status', 'open')->count(),
             ],
             'deliveries' => [
                 'total' => (int) $delByStatus->sum(),

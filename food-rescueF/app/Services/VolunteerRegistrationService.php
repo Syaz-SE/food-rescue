@@ -26,6 +26,7 @@ class VolunteerRegistrationService
         'latitude',
         'longitude',
         'vehicle_type',
+        'vehicle_capacity',
         'has_refrigeration',
         'license_number',
     ];

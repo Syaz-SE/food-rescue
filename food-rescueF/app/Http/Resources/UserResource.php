@@ -102,6 +102,7 @@ class UserResource extends JsonResource
             $account = ($vol && $vol->blocksAccess()) ? $status : 'active';
             $profile = $vol ? [
                 'vehicle_type' => $vol->vehicle_type,
+                'vehicle_capacity' => $vol->vehicle_capacity,
                 'has_refrigeration' => (bool) $vol->has_refrigeration,
                 'license_number' => $vol->license_number,
                 'availability_status' => $vol->availability_status ?? 'available',

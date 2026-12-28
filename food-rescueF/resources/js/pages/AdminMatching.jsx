@@ -21,6 +21,10 @@ export default function AdminMatching() {
     urgent_auto_approve_enabled: false,
     urgent_expiry_threshold_hours: 6,
     urgent_admin_wait_minutes: 30,
+    volunteer_acceptance_deadline_minutes: 15,
+    dual_confirmation_timeout_minutes: 30,
+    normal_request_reminder_minutes: 60,
+    volunteer_max_active_tasks: 3,
   });
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -117,6 +121,15 @@ export default function AdminMatching() {
     }
   };
 
+  const triggerRemindersRun = async () => {
+    try {
+      const { data } = await api.post("/admin/matching/process-reminders");
+      toast.success(`${t("run_reminders_check")}: ${data.reminded_count}`);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.errors ?? err.response?.data?.message) || t("donor_action_failed"));
+    }
+  };
+
   const resolveConflict = async (e, requestId) => {
     e.preventDefault();
     if (!resolveForm.reason.trim()) return;
@@ -206,7 +219,10 @@ export default function AdminMatching() {
         <section className={card + " space-y-4"}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-bold font-heading text-ikram-deep">{t("urgent_settings_title")}</h2>
-            <button type="button" className={outline} onClick={triggerUrgentRun}>{t("run_urgent_check")}</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={outline} onClick={triggerUrgentRun}>{t("run_urgent_check")}</button>
+              <button type="button" className={outline} onClick={triggerRemindersRun}>{t("run_reminders_check")}</button>
+            </div>
           </div>
           <form onSubmit={saveUrgentSettings} className="grid gap-4 sm:grid-cols-3 items-end" data-testid="urgent-settings-form">
             <label className="flex items-center gap-2 text-sm font-medium text-ikram-deep sm:col-span-3">
@@ -230,7 +246,33 @@ export default function AdminMatching() {
                 value={urgentSettings.urgent_admin_wait_minutes}
                 onChange={(e) => setUrgentSettings({ ...urgentSettings, urgent_admin_wait_minutes: Number(e.target.value) })} />
             </label>
-            <button type="submit" disabled={savingSettings} className={primary}>{t("save")}</button>
+            <label className="block space-y-1 text-sm font-medium text-ikram-deep">
+              <span>{t("volunteer_acceptance_deadline_minutes")}</span>
+              <input type="number" min={5} max={180} required className={field}
+                value={urgentSettings.volunteer_acceptance_deadline_minutes ?? 15}
+                onChange={(e) => setUrgentSettings({ ...urgentSettings, volunteer_acceptance_deadline_minutes: Number(e.target.value) })} />
+            </label>
+            <label className="block space-y-1 text-sm font-medium text-ikram-deep">
+              <span>{t("dual_confirmation_timeout_minutes")}</span>
+              <input type="number" min={5} max={1440} required className={field}
+                value={urgentSettings.dual_confirmation_timeout_minutes ?? 30}
+                onChange={(e) => setUrgentSettings({ ...urgentSettings, dual_confirmation_timeout_minutes: Number(e.target.value) })} />
+            </label>
+            <label className="block space-y-1 text-sm font-medium text-ikram-deep">
+              <span>{t("normal_request_reminder_minutes")}</span>
+              <input type="number" min={10} max={1440} required className={field}
+                value={urgentSettings.normal_request_reminder_minutes ?? 60}
+                onChange={(e) => setUrgentSettings({ ...urgentSettings, normal_request_reminder_minutes: Number(e.target.value) })} />
+            </label>
+            <label className="block space-y-1 text-sm font-medium text-ikram-deep">
+              <span>{t("volunteer_max_active_tasks")}</span>
+              <input type="number" min={1} max={20} required className={field}
+                value={urgentSettings.volunteer_max_active_tasks ?? 3}
+                onChange={(e) => setUrgentSettings({ ...urgentSettings, volunteer_max_active_tasks: Number(e.target.value) })} />
+            </label>
+            <div className="sm:col-span-3">
+              <button type="submit" disabled={savingSettings} className={primary}>{t("save")}</button>
+            </div>
           </form>
         </section>
 

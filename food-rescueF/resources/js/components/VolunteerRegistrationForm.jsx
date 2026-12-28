@@ -12,6 +12,7 @@ const textFields = [
   { name: "phone_number", label: "users_phone_number", type: "tel", inputMode: "tel", maxLength: 32 },
   { name: "address", label: "users_address", maxLength: 500, multiline: true },
   { name: "vehicle_type", label: "users_vehicle_type", maxLength: 64, optional: true },
+  { name: "vehicle_capacity", label: "volunteer_vehicle_capacity", type: "number", min: 1, max: 10000, optional: true },
   { name: "license_number", label: "volunteer_driving_license_number", maxLength: 64, optional: true },
   { name: "latitude", label: "donor_latitude", type: "number", step: "any", min: -90, max: 90, optional: true },
   { name: "longitude", label: "donor_longitude", type: "number", step: "any", min: -180, max: 180, optional: true },
@@ -47,7 +48,7 @@ export default function VolunteerRegistrationForm({ application, onSubmitted }) 
     for (const name of documentNames) {
       if (!files[name]) body.delete(name);
     }
-    for (const opt of ["vehicle_type", "license_number", "latitude", "longitude"]) {
+    for (const opt of ["vehicle_type", "vehicle_capacity", "license_number", "latitude", "longitude"]) {
       if (!body.get(opt)) body.delete(opt);
     }
 

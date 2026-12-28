@@ -30,6 +30,8 @@ use Illuminate\Support\Facades\Route;
 // Public
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/password/request-otp', [AuthController::class, 'requestPasswordResetOtp'])->middleware('throttle:5,1,password-reset-request');
+Route::post('/auth/password/reset', [AuthController::class, 'resetPasswordWithOtp'])->middleware('throttle:10,1,password-reset-verify');
 Route::middleware('throttle:20,1')->prefix('donor/registration')->group(function () {
     Route::post('/access', [DonorOrganizationController::class, 'applicantDetails']);
     Route::post('/', [DonorOrganizationController::class, 'submitApplication']);
@@ -64,6 +66,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::post('/requests/{id}/report-conflict', [RequestController::class, 'reportConflict'])->whereNumber('id');
+    Route::get('/requests/{id}/history', [RequestController::class, 'history'])->whereNumber('id');
     Route::get('/requests/{id}/handover-otp', [RequestController::class, 'handoverOtp'])
         ->whereNumber('id')->middleware(['terms.accepted', 'throttle:30,1,handover-otp-view']);
 
@@ -88,6 +91,8 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::patch('/requests/{id}/accept', [RequestController::class, 'accept']);
         Route::patch('/requests/{id}/reject', [RequestController::class, 'reject']);
         Route::patch('/requests/{id}/donor-confirm-handoff', [RequestController::class, 'donorConfirmHandoff'])->whereNumber('id');
+        Route::get('/requests/{id}/donor-pickup-otp', [RequestController::class, 'donorPickupOtp'])
+            ->whereNumber('id')->middleware('throttle:30,1,donor-pickup-otp-view');
         Route::post('/requests/{id}/confirm-handover-otp', [RequestController::class, 'confirmHandoverOtp'])
             ->whereNumber('id')->middleware('throttle:10,1,handover-otp-verify');
         Route::patch('/requests/{id}/donor-cancel', [RequestController::class, 'cancel'])->whereNumber('id');
@@ -114,6 +119,8 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::post('/deliveries/{deliveryId}/accept-assignment', [DeliveryController::class, 'acceptAssignment'])->whereNumber('deliveryId');
         Route::post('/deliveries/{deliveryId}/decline-assignment', [DeliveryController::class, 'declineAssignment'])->whereNumber('deliveryId');
         Route::patch('/deliveries/{deliveryId}/status', [DeliveryController::class, 'updateStatus']);
+        Route::post('/deliveries/{deliveryId}/confirm-pickup-otp', [DeliveryController::class, 'confirmPickupOtp'])
+            ->whereNumber('deliveryId')->middleware('throttle:10,1,pickup-otp-verify');
         Route::post('/deliveries/{deliveryId}/confirm-delivery-otp', [DeliveryController::class, 'confirmDeliveryOtp'])
             ->whereNumber('deliveryId')->middleware('throttle:10,1,delivery-otp-verify');
     });
@@ -166,6 +173,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::post('/matching/{recommendationId}/accept', [AdminMatchingController::class, 'acceptRecommendation'])->whereNumber('recommendationId');
         Route::post('/matching/{recommendationId}/reject', [AdminMatchingController::class, 'rejectRecommendation'])->whereNumber('recommendationId');
         Route::post('/matching/process-urgent', [AdminMatchingController::class, 'runUrgentAutoApproval']);
+        Route::post('/matching/process-reminders', [AdminMatchingController::class, 'runNormalRequestReminders']);
         Route::get('/settings/urgent-matching', [AdminMatchingController::class, 'getUrgentSettings']);
         Route::put('/settings/urgent-matching', [AdminMatchingController::class, 'updateUrgentSettings']);
         Route::get('/conflicts', [AdminMatchingController::class, 'conflicts']);

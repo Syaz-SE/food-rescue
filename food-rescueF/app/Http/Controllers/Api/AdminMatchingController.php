@@ -17,6 +17,7 @@ use App\Services\FoodAllocations;
 use App\Services\HandoverOtpService;
 use App\Services\MatchingService;
 use App\Services\NotificationDispatcher;
+use App\Services\RequestAuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -60,6 +61,7 @@ class AdminMatchingController extends Controller
         return response()->json([
             'recommendation' => $this->formatRecommendation($result['recommendation']),
             'request' => new RequestResource($result['request']),
+            'remaining_recommendations' => ($result['remaining_recommendations'] ?? collect())->map($this->formatRecommendation(...))->values(),
         ]);
     }
 
@@ -78,7 +80,7 @@ class AdminMatchingController extends Controller
         ]);
     }
 
-    public function acceptRequest(Request $request, int $id, FoodAllocations $allocations, HandoverOtpService $otpService)
+    public function acceptRequest(Request $request, int $id, FoodAllocations $allocations, HandoverOtpService $otpService, MatchingService $matching)
     {
         $foodId = FoodRequest::findOrFail($id)->food_id;
         $benefit = DB::transaction(function () use ($foodId, $id, $request, $allocations) {
@@ -87,12 +89,14 @@ class AdminMatchingController extends Controller
             $benefit = FoodRequest::with(['food', 'beneficiary'])->lockForUpdate()->findOrFail($id);
             abort_unless($benefit->status === 'pending', 409, 'Only pending requests can be accepted.');
 
+            $prevStatus = $benefit->status;
             $allocations->reserve($food, $benefit);
             $benefit->update([
                 'approved_by' => $request->user()->id,
                 'approved_at' => now(),
                 'auto_approved' => false,
             ]);
+            RequestAuditLogger::record($benefit, 'accepted', $prevStatus, 'accepted', $request->user(), 'Request accepted by administrator.');
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
         }, 3);
@@ -119,6 +123,11 @@ class AdminMatchingController extends Controller
         if ($benefit->type === 'pickup') {
             $otpService->issueForRequest($benefit);
         }
+        $freshFood = $benefit->food?->fresh();
+        if ($freshFood && in_array($freshFood->currentStatus(now()), Food::OPEN, true)
+            && ($freshFood->remaining_quantity === null || (float) $freshFood->remaining_quantity > 0)) {
+            $matching->recommendForFood($freshFood);
+        }
 
         return new RequestResource($benefit);
     }
@@ -129,13 +138,15 @@ class AdminMatchingController extends Controller
             'reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $benefit = DB::transaction(function () use ($id, $data) {
+        $benefit = DB::transaction(function () use ($id, $data, $request) {
             $benefit = FoodRequest::with(['food', 'beneficiary'])->lockForUpdate()->findOrFail($id);
             abort_unless($benefit->status === 'pending', 409, 'Only pending requests can be rejected.');
+            $prevStatus = $benefit->status;
             $benefit->update([
                 'status' => 'rejected',
                 'rejection_reason' => $data['reason'],
             ]);
+            RequestAuditLogger::record($benefit, 'rejected', $prevStatus, 'rejected', $request->user(), $data['reason']);
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
         });
@@ -168,12 +179,26 @@ class AdminMatchingController extends Controller
             'urgent_auto_approve_enabled' => ['required', 'boolean'],
             'urgent_expiry_threshold_hours' => ['required', 'integer', 'between:1,72'],
             'urgent_admin_wait_minutes' => ['required', 'integer', 'between:5,1440'],
+            'volunteer_acceptance_deadline_minutes' => ['sometimes', 'integer', 'between:5,180'],
+            'dual_confirmation_timeout_minutes' => ['sometimes', 'integer', 'between:5,1440'],
+            'normal_request_reminder_minutes' => ['sometimes', 'integer', 'between:10,1440'],
+            'volunteer_max_active_tasks' => ['sometimes', 'integer', 'between:1,20'],
         ]);
 
         $actorId = $request->user()->id;
         PlatformSetting::setValue('urgent_auto_approve_enabled', $data['urgent_auto_approve_enabled'] ? '1' : '0', $actorId);
         PlatformSetting::setValue('urgent_expiry_threshold_hours', (string) $data['urgent_expiry_threshold_hours'], $actorId);
         PlatformSetting::setValue('urgent_admin_wait_minutes', (string) $data['urgent_admin_wait_minutes'], $actorId);
+        foreach ([
+            'volunteer_acceptance_deadline_minutes',
+            'dual_confirmation_timeout_minutes',
+            'normal_request_reminder_minutes',
+            'volunteer_max_active_tasks',
+        ] as $optKey) {
+            if (array_key_exists($optKey, $data)) {
+                PlatformSetting::setValue($optKey, (string) $data[$optKey], $actorId);
+            }
+        }
 
         return response()->json(PlatformSetting::urgentMatchingConfig());
     }
@@ -181,6 +206,11 @@ class AdminMatchingController extends Controller
     public function runUrgentAutoApproval(MatchingService $matching)
     {
         return response()->json($matching->processUrgentAutoApprovals());
+    }
+
+    public function runNormalRequestReminders(MatchingService $matching)
+    {
+        return response()->json($matching->processDelayedNormalRequestReminders());
     }
 
     public function conflicts(Request $request)
@@ -291,6 +321,7 @@ class AdminMatchingController extends Controller
                 'admin_id' => $request->user()->id,
                 'created_at' => now(),
             ]);
+            RequestAuditLogger::record($benefit, 'conflict_resolved', $previousStatus, $data['resolved_status'], $request->user(), $data['reason'], ['conflict_type' => $conflictType]);
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer', 'conflictLogs.admin']);
         }, 3);

@@ -6,8 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\Beneficiary;
 use App\Models\DonorOrganization;
+use App\Models\PasswordResetOtp;
 use App\Models\User;
 use App\Models\Volunteer;
+use App\Notifications\PasswordResetOtpNotification;
+use App\Services\NotificationDispatcher;
 use App\Services\TermsService;
 use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
@@ -223,5 +226,136 @@ class AuthController extends Controller
         abort_if($user->is_deleted, 403, 'Account disabled');
 
         return new UserResource($user);
+    }
+
+    public function requestPasswordResetOtp(Request $request)
+    {
+        $data = $request->validate([
+            'identifier' => ['required', 'string', 'max:255'],
+        ]);
+
+        $raw = trim($data['identifier']);
+        $emailLookup = strtolower($raw);
+        $phoneLookup = PhoneNumber::normalize($raw);
+
+        $user = User::where('is_deleted', false)
+            ->where(function ($q) use ($emailLookup, $phoneLookup) {
+                $q->where('email', $emailLookup);
+                if ($phoneLookup !== null) {
+                    $q->orWhere('phone', $phoneLookup);
+                }
+            })
+            ->first();
+
+        $expiresAt = now()->addMinutes(10);
+        $channel = str_contains($raw, '@') ? 'email' : 'phone';
+
+        if ($user) {
+            $target = $channel === 'email' && $user->email ? $user->email : $user->phone;
+            $effectiveChannel = $channel === 'email' && $user->email ? 'email' : 'phone';
+            $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+            DB::transaction(function () use ($user, $effectiveChannel, $target, $code, $expiresAt) {
+                $staleIds = PasswordResetOtp::where('user_id', $user->id)
+                    ->whereNull('verified_at')
+                    ->pluck('id');
+                if ($staleIds->isNotEmpty()) {
+                    PasswordResetOtp::whereIn('id', $staleIds)->delete();
+                }
+
+                PasswordResetOtp::create([
+                    'user_id' => $user->id,
+                    'channel' => $effectiveChannel,
+                    'target' => $target,
+                    'code_hash' => Hash::make($code),
+                    'attempts' => 0,
+                    'expires_at' => $expiresAt,
+                ]);
+            }, 3);
+
+            app(NotificationDispatcher::class)->send(
+                $user,
+                new PasswordResetOtpNotification($effectiveChannel, $target, $code),
+                eventType: 'password_reset_otp',
+                subjectType: 'user',
+                subjectId: $user->id,
+            );
+        }
+
+        return response()->json([
+            'ok' => true,
+            'channel' => $channel,
+            'expires_at' => $expiresAt->toIso8601String(),
+        ]);
+    }
+
+    public function resetPasswordWithOtp(Request $request)
+    {
+        $data = $request->validate([
+            'identifier' => ['required', 'string', 'max:255'],
+            'code' => ['required', 'string', 'size:6', 'regex:/\A[0-9]{6}\z/'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
+        ]);
+
+        $raw = trim($data['identifier']);
+        $emailLookup = strtolower($raw);
+        $phoneLookup = PhoneNumber::normalize($raw);
+
+        $user = User::where('is_deleted', false)
+            ->where(function ($q) use ($emailLookup, $phoneLookup) {
+                $q->where('email', $emailLookup);
+                if ($phoneLookup !== null) {
+                    $q->orWhere('phone', $phoneLookup);
+                }
+            })
+            ->first();
+
+        if (!$user) {
+            return response()->json([
+                'message' => 'The verification code is invalid or has expired.',
+                'errors' => ['code' => ['The verification code is invalid or has expired.']],
+            ], 422);
+        }
+
+        $error = null;
+        DB::transaction(function () use ($user, $data, &$error) {
+            $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            abort_if($account->is_deleted, 403, 'Account disabled');
+
+            $otp = PasswordResetOtp::where('user_id', $account->id)
+                ->whereNull('verified_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$otp || $otp->expires_at->isPast()) {
+                $error = ['code' => ['The verification code is invalid or has expired.']];
+                return;
+            }
+            if ($otp->attempts >= 5) {
+                $error = ['code' => ['Too many invalid attempts. Request a new code.']];
+                return;
+            }
+            if (!Hash::check($data['code'], $otp->code_hash)) {
+                $otp->increment('attempts');
+                $error = ['code' => ['The verification code is incorrect.']];
+                return;
+            }
+
+            $otp->update(['verified_at' => now()]);
+            $account->password = Hash::make($data['password']);
+            $account->save();
+            $account->tokens()->delete();
+        }, 3);
+
+        if ($error !== null) {
+            $firstMessage = collect($error)->flatten()->first() ?? 'Password reset failed.';
+            return response()->json([
+                'message' => $firstMessage,
+                'errors' => $error,
+            ], 422);
+        }
+
+        return response()->json(['ok' => true]);
     }
 }

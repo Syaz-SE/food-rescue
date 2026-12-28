@@ -121,6 +121,11 @@ export default function Login() {
             >
               {busy ? "..." : t("login")}
             </button>
+            <div className="text-center">
+              <Link to="/forgot-password" className="ikram-link text-sm font-medium underline" data-testid="link-forgot-password">
+                {t("forgot_password")}
+              </Link>
+            </div>
           </form>
 
           <p className="text-sm text-ikram-earth mt-6 text-center">

@@ -258,11 +258,22 @@ class AdminFoodMonitoringController extends Controller
 
     public function benefit(Request $request, int $id)
     {
-        $benefit = FoodRequest::with($this->requestRelations())->findOrFail($id);
+        $benefit = FoodRequest::with([...$this->requestRelations(), 'statusHistories.actor'])->findOrFail($id);
 
         return response()->json($this->requestRow($benefit, $request) + [
             'donation' => $this->foodRow($benefit->food, $request),
             'delivery_updated_at' => $benefit->delivery?->updated_at?->toIso8601String(),
+            'status_history' => $benefit->statusHistories->map(fn ($h) => [
+                'id' => $h->id,
+                'event_type' => $h->event_type,
+                'from_status' => $h->from_status,
+                'to_status' => $h->to_status,
+                'actor_role' => $h->actor_role,
+                'actor_name' => $h->actor?->full_name,
+                'notes' => $h->notes,
+                'metadata' => $h->metadata,
+                'created_at' => $h->created_at?->toIso8601String(),
+            ])->values(),
         ])->header('Cache-Control', 'private, no-store');
     }
 
