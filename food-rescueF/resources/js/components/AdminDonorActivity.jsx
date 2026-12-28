@@ -3,9 +3,9 @@ import { StatusBadge } from "./Status";
 import { useLang } from "../context/LangContext";
 import { api } from "../lib/api";
 
-const panel = "space-y-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6";
-const input = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
-const button = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:border-rose-300 disabled:opacity-50";
+const panel = "ikram-card space-y-4 p-4 sm:p-6";
+const input = "ikram-input px-3 py-2 text-sm";
+const button = "ikram-btn-secondary px-4 py-2 text-sm";
 const initialFilters = { status: "", category_id: "", submitted_from: "", submitted_to: "", sort: "newest" };
 
 export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUnit = {}, refresh }) {
@@ -56,9 +56,9 @@ export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUn
             ["total", "donor_donations_submitted"], ["active", "donor_donations_active"],
             ["available", "stats_available"], ["reserved", "stats_reserved"], ["completed", "stats_completed"],
           ].map(([key, label]) => (
-            <div key={key} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
-              <dt className="text-sm text-gray-600">{t(label)}</dt>
-              <dd className="text-xl font-semibold tabular-nums" data-testid={"admin-donor-donation-" + (key === "total" ? "count" : key)}>
+            <div key={key} className="rounded-brand border border-ikram-sage/40 bg-ikram-ivory p-4">
+              <dt className="text-sm text-ikram-earth">{t(label)}</dt>
+              <dd className="text-xl font-bold font-heading text-ikram-deep tabular-nums" data-testid={"admin-donor-donation-" + (key === "total" ? "count" : key)}>
                 {number.format(statistics[key])}
               </dd>
             </div>
@@ -67,14 +67,14 @@ export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUn
         {statistics.quantities.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-sm" aria-label={t("donor_quantity_totals")}>
-              <thead className="bg-gray-50 text-gray-700">
+              <thead className="ikram-table-head text-xs">
                 <tr>{["donation_unit", "donation_original_quantity", "donation_remaining_quantity", "donation_received_quantity"].map((label) => (
                   <th key={label} scope="col" className="p-3 text-start">{t(label)}</th>
                 ))}</tr>
               </thead>
               <tbody>
                 {statistics.quantities.map((row) => (
-                  <tr key={row.unit} className="border-t border-gray-100" data-testid={"donor-total-unit-" + row.unit}>
+                  <tr key={row.unit} className="border-t border-ikram-sage/30" data-testid={"donor-total-unit-" + row.unit}>
                     <th scope="row" className="p-3 text-start font-medium">{t("donation_unit_" + row.unit)}</th>
                     <td className="p-3 tabular-nums">{formatQuantity(row.original_quantity)}</td>
                     <td className="p-3 tabular-nums">{formatQuantity(row.remaining_quantity)}</td>
@@ -122,19 +122,19 @@ export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUn
           <button type="button" className={button} onClick={() => { setFilters(initialFilters); setPage(1); }}>{t("users_reset")}</button>
         </div>
 
-        {invalidRange ? <p role="alert" className="text-sm text-rose-700">{t("donation_invalid_range")}</p> :
-          error ? <p role="alert" className="text-sm text-rose-700">{t("donor_load_failed")} <button type="button" className="underline"
+        {invalidRange ? <p role="alert" className="text-sm text-status-danger">{t("donation_invalid_range")}</p> :
+          error ? <p role="alert" className="text-sm text-status-danger">{t("donor_load_failed")} <button type="button" className="underline"
             onClick={() => setAttempt((current) => current + 1)}>{t("donor_retry")}</button></p> :
-          !result ? <p role="status" className="text-sm text-gray-600">{t("donor_loading")}</p> :
-          result.data.length === 0 ? <p role="status" className="text-sm text-gray-600">{t("no_data")}</p> : (
-            <div className="overflow-x-auto rounded-xl border border-gray-100">
+          !result ? <p role="status" className="text-sm text-ikram-earth">{t("donor_loading")}</p> :
+          result.data.length === 0 ? <p role="status" className="text-sm text-ikram-earth">{t("no_data")}</p> : (
+            <div className="ikram-table-wrap">
               <table className="w-full text-sm" data-testid="donor-history-table">
-                <thead className="bg-gray-50 text-gray-700">
+                <thead className="ikram-table-head text-xs">
                   <tr>{headers.map((key) => <th key={key} scope="col" className="whitespace-nowrap p-3 text-start">{t(key)}</th>)}</tr>
                 </thead>
                 <tbody>
                   {result.data.map((food) => (
-                    <tr key={food.id} className="border-t border-gray-100" data-testid={"admin-donor-food-" + food.id}>
+                    <tr key={food.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60" data-testid={"admin-donor-food-" + food.id}>
                       <td className="p-3 tabular-nums">{food.id}</td>
                       <th scope="row" className="min-w-32 p-3 text-start font-medium" dir="auto">{food.title}</th>
                       <td className="min-w-32 p-3">{categoryName(food.category)}</td>
@@ -146,7 +146,7 @@ export default function AdminDonorActivity({ donorUrl, statistics, deliveredByUn
                       <td className="min-w-36 p-3" dir="auto">{food.location}</td>
                       <td className="p-3"><StatusBadge status={food.status} /></td>
                       <td className="whitespace-nowrap p-3">{donationDate(food.created_at, lang, t)}</td>
-                      <td className="p-3"><button type="button" className="whitespace-nowrap font-medium text-rose-700 underline"
+                      <td className="p-3"><button type="button" className="ikram-link whitespace-nowrap underline"
                         onClick={() => setSelected(food)}>{t("users_view")}</button></td>
                     </tr>
                   ))}

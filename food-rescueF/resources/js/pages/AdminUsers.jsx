@@ -10,15 +10,15 @@ const emptyFilters = { search: "", role: "", status: "" };
 const statistics = ["total", "donors", "beneficiaries", "volunteers", "active", "inactive"];
 const roles = ["restaurant", "individual_beneficiary", "institutional_beneficiary", "beneficiary", "volunteer", "admin"];
 const roleColors = {
-  restaurant: "bg-amber-50 text-amber-900",
-  beneficiary: "bg-sky-50 text-sky-900",
-  volunteer: "bg-violet-50 text-violet-900",
-  admin: "bg-gray-100 text-gray-800",
+  restaurant: "bg-status-warning-bg text-status-warning",
+  beneficiary: "bg-ikram-olive-soft text-ikram-deep",
+  volunteer: "bg-ikram-beige text-ikram-earth",
+  admin: "bg-ikram-deep text-ikram-ivory",
 };
-const inputClass = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm";
-const outline = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
-const primary = "rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50";
-const actionClass = "whitespace-nowrap text-sm font-medium text-rose-700 hover:underline";
+const inputClass = "ikram-input px-3 py-2.5 text-sm";
+const outline = "ikram-btn-secondary px-4 py-2 text-sm";
+const primary = "ikram-btn-primary px-4 py-2 text-sm";
+const actionClass = "ikram-link whitespace-nowrap text-sm";
 const profileFields = {
   restaurant: [
     { key: "phone_number", label: "donor_responsible_phone", type: "tel", required: true, maxLength: 16 },
@@ -96,17 +96,17 @@ export default function AdminUsers() {
   return (
     <DashboardLayout role="admin">
       <div className="space-y-5">
-        <h1 className="text-3xl font-bold tracking-tight text-gray-900">{t("users_management")}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold font-heading tracking-tight text-ikram-deep">{t("users_management")}</h1>
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" aria-label={t("users_management")}>
           {statistics.map((key) => (
-            <div key={key} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-              <dt className="text-sm text-gray-600">{t("users_stat_" + key)}</dt>
-              <dd className="mt-1 text-2xl font-semibold tabular-nums text-gray-900">{counts?.[key]?.toLocaleString(lang) ?? "—"}</dd>
+            <div key={key} className="ikram-card p-4">
+              <dt className="text-sm text-ikram-earth">{t("users_stat_" + key)}</dt>
+              <dd className="mt-1 text-2xl font-bold font-heading tabular-nums text-ikram-deep">{counts?.[key]?.toLocaleString(lang) ?? "—"}</dd>
             </div>
           ))}
         </dl>
 
-        <div className="grid items-end gap-3 rounded-2xl border border-gray-100 bg-white p-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto]">
+        <div className="ikram-card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto]">
           <label className="text-sm font-medium">
             {t("users_search")}
             <input className={inputClass} type="search" maxLength={255} value={filters.search}
@@ -135,23 +135,23 @@ export default function AdminUsers() {
         </div>
 
         {error ? (
-          <p role="alert" className="text-rose-700">{t("users_load_error")} <button type="button" onClick={reload} className="underline">{t("donor_retry")}</button></p>
+          <p role="alert" className="text-status-danger">{t("users_load_error")} <button type="button" onClick={reload} className="underline">{t("donor_retry")}</button></p>
         ) : !result ? (
-          <p role="status" className="text-gray-600">{t("users_loading")}</p>
+          <p role="status" className="text-ikram-earth">{t("users_loading")}</p>
         ) : result.data.length === 0 ? (
-          <p role="status" className="rounded-2xl border border-dashed p-8 text-center text-gray-600">{t("no_users")}</p>
+          <p role="status" className="rounded-brand-lg border border-dashed border-ikram-sage bg-ikram-surface p-8 text-center text-ikram-earth">{t("no_users")}</p>
         ) : (
           <>
-            <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <div className="ikram-table-wrap">
               <table className="w-full text-sm" data-testid="users-table">
-                <thead className="bg-gray-50 text-gray-600">
+                <thead className="ikram-table-head text-xs">
                   <tr>{["users_id", "users_full_name", "email", "users_phone_number", "users_type", "donor_account_status", "joined", "actions"].map((key) =>
                     <th key={key} scope="col" className="whitespace-nowrap p-3 text-start font-medium">{t(key)}</th>
                   )}</tr>
                 </thead>
                 <tbody>
                   {result.data.map((user) => (
-                    <tr key={user.id} className="border-t border-gray-100" data-testid={"user-row-" + user.id}>
+                    <tr key={user.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60" data-testid={"user-row-" + user.id}>
                       <td className="p-3 tabular-nums">{user.id}</td>
                       <th scope="row" className="min-w-36 p-3 text-start font-medium">{user.full_name}</th>
                       <td className="p-3"><bdi>{user.email}</bdi></td>
@@ -204,12 +204,12 @@ function TypeBadge({ value }) {
 function AccountBadge({ value }) {
   const { t } = useLang();
   const styles = {
-    active: "bg-emerald-50 text-emerald-800",
-    pending: "bg-amber-50 text-amber-800",
-    rejected: "bg-rose-50 text-rose-800",
-    suspended: "bg-rose-100 text-rose-900",
-    incomplete: "bg-gray-100 text-gray-700",
-    inactive: "bg-gray-100 text-gray-700",
+    active: "bg-status-success-bg text-status-success",
+    pending: "bg-status-warning-bg text-status-warning",
+    rejected: "bg-status-danger-bg text-status-danger",
+    suspended: "bg-status-danger-bg text-status-danger",
+    incomplete: "bg-ikram-beige text-ikram-earth",
+    inactive: "bg-ikram-beige text-ikram-earth",
   };
   const labels = {
     active: "donor_active",
@@ -281,13 +281,13 @@ function UserDialog({ action, onClose, onEdit, onChanged }) {
   };
 
   return (
-    <dialog ref={ref} aria-labelledby="user-dialog-title" className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl p-5 backdrop:bg-black/40 sm:p-6"
+    <dialog ref={ref} aria-labelledby="user-dialog-title" className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-brand-lg bg-ikram-surface border border-ikram-sage/55 p-5 backdrop:bg-ikram-deep/45 sm:p-6"
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
-      <h2 id="user-dialog-title" className="mb-4 text-xl font-semibold">{t(mode === "activation" ? statusLabel : mode === "edit" ? "users_edit" : "users_view")}</h2>
+      <h2 id="user-dialog-title" className="mb-4 text-xl font-bold font-heading text-ikram-deep">{t(mode === "activation" ? statusLabel : mode === "edit" ? "users_edit" : "users_view")}</h2>
       {mode === "activation" ? (
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!busy) save(); }}>
-          <p className="font-medium" dir="auto">{user.full_name}</p>
-          <p className="text-sm text-gray-700">{t(activate ? "users_activate_confirm" : "users_deactivate_confirm")}</p>
+          <p className="font-medium text-ikram-deep" dir="auto">{user.full_name}</p>
+          <p className="text-sm text-ikram-earth">{t(activate ? "users_activate_confirm" : "users_deactivate_confirm")}</p>
           {!activate && (
             <label className="block space-y-1 text-sm font-medium">
               {t("donor_reason")}<textarea className={inputClass} required={donor} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} />
@@ -336,16 +336,16 @@ function UserDetails({ record }) {
       </dl>
       <PolicyAcceptance acceptance={record.policy_acceptance} />
       {record.user_type === "restaurant" && registration ? (
-        <section className="space-y-4 border-t border-gray-100 pt-4">
+        <section className="space-y-4 border-t border-ikram-sage/35 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <p>{t("donor_review_status")} <strong>{t("donor_status_" + registration.review_status)}</strong></p>
+            <p className="text-ikram-deep">{t("donor_review_status")} <strong>{t("donor_status_" + registration.review_status)}</strong></p>
             <Link className={actionClass} to={"/admin/donors/" + record.id}>{t("admin_donors")}</Link>
           </div>
           {profile && <DonorRegistrationDetails organization={profile} endpoint={"/admin/donors/" + record.id} version={registration.version} />}
         </section>
       ) : profile && roleFields.some(({ key }) => profile[key] != null && profile[key] !== "") ? (
-        <section className="space-y-3 border-t border-gray-100 pt-4">
-          <h3 className="font-medium">{t("users_profile")}</h3>
+        <section className="space-y-3 border-t border-ikram-sage/35 pt-4">
+          <h3 className="font-semibold text-ikram-deep">{t("users_profile")}</h3>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {roleFields.filter(({ key }) => profile[key] != null && profile[key] !== "").map(({ key, boolean, options }) => (
               <Detail key={key} label={"users_" + key} value={boolean ? t(profile[key] ? "users_yes" : "users_no") :
@@ -353,7 +353,7 @@ function UserDetails({ record }) {
             ))}
           </dl>
         </section>
-      ) : roleFields.length > 0 && <p className="text-sm text-gray-600">{t("users_no_profile")}</p>}
+      ) : roleFields.length > 0 && <p className="text-sm text-ikram-earth">{t("users_no_profile")}</p>}
       {record.user_type === "beneficiary" &&
         <Link className={actionClass} to={"/admin/beneficiaries/" + record.id}>{t("admin_beneficiaries")}</Link>}
       {record.user_type === "volunteer" &&
@@ -366,8 +366,8 @@ function PolicyAcceptance({ acceptance }) {
   const { t, lang } = useLang();
   const status = (value) => t(value === null ? "policies_legacy_unknown" : value ? "policies_accepted" : "not_accepted_yet");
   return (
-    <section className="space-y-3 border-t border-gray-100 pt-4" data-testid="user-policy-acceptance">
-      <h3 className="font-medium">{t("policies_acceptance")}</h3>
+    <section className="space-y-3 border-t border-ikram-sage/35 pt-4" data-testid="user-policy-acceptance">
+      <h3 className="font-semibold text-ikram-deep">{t("policies_acceptance")}</h3>
       {acceptance ? (
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <Detail label="policies_terms_status" value={status(acceptance.terms_accepted)} />
@@ -377,14 +377,14 @@ function PolicyAcceptance({ acceptance }) {
           )} />
           <Detail label="policy_version" value={acceptance.policy_version} />
         </dl>
-      ) : <p className="text-sm text-gray-600">{t("not_accepted_yet")}</p>}
+      ) : <p className="text-sm text-ikram-earth">{t("not_accepted_yet")}</p>}
     </section>
   );
 }
 
 function Detail({ label, value }) {
   const { t } = useLang();
-  return <div><dt className="text-gray-500">{t(label)}</dt><dd className="break-words text-gray-900" dir="auto">{value ?? "—"}</dd></div>;
+  return <div><dt className="text-ikram-earth">{t(label)}</dt><dd className="break-words text-ikram-deep" dir="auto">{value ?? "—"}</dd></div>;
 }
 
 function EditUser({ record, onSave, onClose, busy, error }) {
@@ -416,8 +416,8 @@ function EditUser({ record, onSave, onClose, busy, error }) {
         {common.map((field) => <EditField key={field.key} field={field} value={values[field.key] ?? record[field.key] ?? ""} onChange={(value) => change(field.key, value)} />)}
       </div>
       {roleFields.length > 0 && (
-        <fieldset className="grid gap-3 border-t border-gray-100 pt-2 sm:grid-cols-2">
-          <legend className="px-1 font-medium">{t("users_profile")}</legend>
+        <fieldset className="grid gap-3 border-t border-ikram-sage/35 pt-2 sm:grid-cols-2">
+          <legend className="px-1 font-semibold text-ikram-deep">{t("users_profile")}</legend>
           {roleFields.map((field) => {
             const key = "profile." + field.key;
             return <EditField key={key} field={field} value={values[key] ?? String(record.profile?.[field.key] ?? "")} onChange={(value) => change(key, value)} />;
@@ -451,7 +451,7 @@ function EditField({ field, value, onChange }) {
 function SaveError({ error }) {
   const { t } = useLang();
   return (
-    <div role="alert" className="text-sm text-rose-700">
+    <div role="alert" className="text-sm text-status-danger">
       <p>{t("users_save_error")}</p>
       {(error.errors || error.detail) && <p>{formatApiError(error.errors ?? error.detail)}</p>}
     </div>

@@ -1,29 +1,205 @@
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap");
+@import "../js/assets/brand/brand_tokens.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-html {
-  font-family: "Outfit", "Tajawal", sans-serif;
+:root {
+  /* Extended IKRAM Design System Tokens anchored to official brand_tokens.css */
+  --ikram-olive-hover: #4B5B37;
+  --ikram-olive-active: #3E4C2D;
+  --ikram-olive-tint: rgba(89, 107, 66, 0.1);
+  --ikram-surface-elevated: #FCFBF7;
+  --ikram-border-default: rgba(168, 177, 143, 0.5);
+  --ikram-border-strong: var(--ikram-muted-sage);
+  --ikram-radius-sm: 10px;
+  --ikram-radius-md: 12px;
+  --ikram-radius-lg: 14px;
+  --ikram-shadow-sm: 0 1px 2px rgba(53, 67, 45, 0.06), 0 1px 3px rgba(53, 67, 45, 0.04);
+  --ikram-shadow-md: 0 6px 18px -4px rgba(53, 67, 45, 0.09), 0 2px 6px -2px rgba(53, 67, 45, 0.05);
 }
 
-html[lang="ar"],
-html[dir="rtl"] {
-  font-family: "Tajawal", "Outfit", sans-serif;
+@layer base {
+  html {
+    font-family: var(--font-arabic-primary);
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.65;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-arabic-ui);
+    color: var(--ikram-deep-olive);
+  }
+
+  *::selection {
+    background-color: var(--ikram-warm-beige);
+    color: var(--ikram-deep-olive);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ikram-olive-green);
+    outline-offset: 2px;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--ikram-olive-green);
+  }
 }
 
-body {
-  margin: 0;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color: #111827;
-  background: #ffffff;
-}
+@layer components {
+  .ikram-card {
+    background-color: var(--ikram-surface-elevated);
+    border: 1px solid var(--ikram-border-default);
+    border-radius: var(--ikram-radius-lg);
+    box-shadow: var(--ikram-shadow-sm);
+  }
 
-*::selection {
-  background: #ffe4e6;
-  color: #9f1239;
+  .ikram-card-warm {
+    background-color: var(--ikram-warm-beige);
+    border: 1px solid var(--ikram-border-default);
+    border-radius: var(--ikram-radius-lg);
+  }
+
+  .ikram-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: var(--ikram-olive-green);
+    color: var(--ikram-warm-ivory);
+    border-radius: var(--ikram-radius-md);
+    font-weight: 600;
+    transition: background-color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+  }
+
+  .ikram-btn-primary:hover:not(:disabled) {
+    background-color: var(--ikram-olive-hover);
+    box-shadow: var(--ikram-shadow-sm);
+  }
+
+  .ikram-btn-primary:active:not(:disabled) {
+    background-color: var(--ikram-olive-active);
+  }
+
+  .ikram-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .ikram-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: var(--ikram-surface-elevated);
+    color: var(--ikram-deep-olive);
+    border: 1px solid var(--ikram-border-strong);
+    border-radius: var(--ikram-radius-md);
+    font-weight: 500;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+
+  .ikram-btn-secondary:hover:not(:disabled) {
+    background-color: var(--ikram-warm-beige);
+    border-color: var(--ikram-olive-green);
+  }
+
+  .ikram-btn-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .ikram-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: #9E3B33;
+    color: #FCFBF7;
+    border-radius: var(--ikram-radius-md);
+    font-weight: 500;
+    transition: background-color 150ms ease;
+  }
+
+  .ikram-btn-danger:hover:not(:disabled) {
+    background-color: #843029;
+  }
+
+  .ikram-btn-danger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .ikram-input {
+    width: 100%;
+    background-color: var(--ikram-surface-elevated);
+    color: var(--ikram-deep-olive);
+    border: 1px solid var(--ikram-border-strong);
+    border-radius: var(--ikram-radius-md);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+    outline: none;
+  }
+
+  .ikram-input::placeholder {
+    color: rgba(121, 85, 72, 0.65);
+  }
+
+  .ikram-input:focus {
+    border-color: var(--ikram-olive-green);
+    box-shadow: 0 0 0 3px rgba(89, 107, 66, 0.18);
+  }
+
+  .ikram-input:read-only {
+    background-color: var(--ikram-warm-ivory);
+  }
+
+  .ikram-link {
+    color: var(--ikram-olive-green);
+    font-weight: 500;
+    transition: color 150ms ease;
+  }
+
+  .ikram-link:hover {
+    color: var(--ikram-deep-olive);
+    text-decoration: underline;
+  }
+
+  .ikram-nav-font {
+    font-family: var(--font-arabic-display);
+  }
+
+  .ikram-badge {
+    font-family: var(--font-arabic-display);
+    border-radius: var(--ikram-radius-sm);
+  }
+
+  .ikram-table-wrap {
+    overflow-x: auto;
+    background-color: var(--ikram-surface-elevated);
+    border: 1px solid var(--ikram-border-default);
+    border-radius: var(--ikram-radius-lg);
+    box-shadow: var(--ikram-shadow-sm);
+  }
+
+  .ikram-table-head {
+    background-color: var(--ikram-warm-beige);
+    color: var(--ikram-deep-olive);
+    font-family: var(--font-arabic-display);
+  }
 }
 
 html[dir="rtl"] .rtl\:rotate-180 {

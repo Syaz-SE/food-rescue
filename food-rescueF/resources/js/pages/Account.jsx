@@ -19,13 +19,13 @@ const fieldErrors = {
 };
 
 const statusBadgeColors = {
-  approved: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  active: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  pending: "bg-amber-50 text-amber-800 border-amber-200",
-  incomplete: "bg-gray-100 text-gray-700 border-gray-200",
-  rejected: "bg-rose-50 text-rose-700 border-rose-200",
-  suspended: "bg-rose-50 text-rose-700 border-rose-200",
-  legacy: "bg-blue-50 text-blue-700 border-blue-200",
+  approved: "bg-status-success-bg text-status-success border-emerald-200",
+  active: "bg-status-success-bg text-status-success border-emerald-200",
+  pending: "bg-status-warning-bg text-status-warning border-amber-200",
+  incomplete: "bg-ikram-beige text-ikram-earth border-ikram-sage/70",
+  rejected: "bg-status-danger-bg text-status-danger border-red-200",
+  suspended: "bg-status-danger-bg text-status-danger border-red-200",
+  legacy: "bg-ikram-olive-soft text-ikram-deep border-ikram-sage",
 };
 
 export default function Account() {
@@ -35,13 +35,13 @@ export default function Account() {
   return (
     <DashboardLayout role={user.role}>
       <div className="max-w-3xl space-y-6" key={user.id}>
-        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("my_account")}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep tracking-tight">{t("my_account")}</h1>
         <ProfileForm user={user} />
         <RoleProfileSummary user={user} />
         <PhoneChangeForm user={user} />
         {user.role === "restaurant" && (
-          <section id="donor-organization" className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
-            <Link to={donorRegistrationPath} className="font-medium text-rose-700 underline">{t("donor_view_registration")}</Link>
+          <section id="donor-organization" className="ikram-card p-5 sm:p-6">
+            <Link to={donorRegistrationPath} className="ikram-link underline">{t("donor_view_registration")}</Link>
           </section>
         )}
         <PasswordForm />
@@ -80,32 +80,34 @@ function ProfileForm({ user }) {
   const accountStatus = user.account_status ?? "active";
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 space-y-5" aria-labelledby="account-details">
+    <form onSubmit={submit} className="ikram-card p-5 sm:p-6 space-y-5" aria-labelledby="account-details">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="account-details" className="text-xl font-semibold text-gray-900">{t("account_details")}</h2>
+        <h2 id="account-details" className="text-xl font-semibold font-heading text-ikram-deep">{t("account_details")}</h2>
         <div className="flex flex-wrap gap-2 text-xs font-medium">
-          <span className={`px-3 py-1 rounded-full border ${statusBadgeColors[accountStatus] || "bg-gray-100 text-gray-700 border-gray-200"}`}>
+          <span className={`ikram-badge px-3 py-1 rounded-full border ${statusBadgeColors[accountStatus] || "bg-ikram-beige text-ikram-deep border-ikram-sage"}`}>
             {t("donor_account_status")}: {t(`status_badge_${accountStatus}`)}
           </span>
-          <span className={`px-3 py-1 rounded-full border ${statusBadgeColors[verificationStatus] || "bg-gray-100 text-gray-700 border-gray-200"}`}>
+          <span className={`ikram-badge px-3 py-1 rounded-full border ${statusBadgeColors[verificationStatus] || "bg-ikram-beige text-ikram-deep border-ikram-sage"}`}>
             {t("verification_status")}: {t(`status_badge_${verificationStatus}`)}
           </span>
         </div>
       </div>
 
-      <dl className="grid gap-3 sm:grid-cols-3 text-sm rounded-xl bg-gray-50 p-4">
+      <dl className="grid gap-3 sm:grid-cols-3 text-sm rounded-brand bg-ikram-ivory border border-ikram-sage/35 p-4">
         <div>
-          <dt className="text-gray-500">{t("role_label")}</dt>
-          <dd className="font-medium text-gray-900">{t(user.role)}</dd>
+          <dt className="text-ikram-earth">{t("role_label")}</dt>
+          <dd className="font-medium text-ikram-deep">{t(user.role)}</dd>
         </div>
         <div>
-          <dt className="text-gray-500">{t("users_phone_number")}</dt>
-          <dd className="font-medium text-gray-900" dir="ltr">{user.phone || t("donor_not_provided")}</dd>
+          <dt className="text-ikram-earth">{t("users_phone_number")}</dt>
+          <dd className="font-medium text-ikram-deep">
+            <bdi dir="ltr">{user.phone || t("donor_not_provided")}</bdi>
+          </dd>
         </div>
         {user.created_at && (
           <div>
-            <dt className="text-gray-500">{t("joined")}</dt>
-            <dd className="font-medium text-gray-900">
+            <dt className="text-ikram-earth">{t("joined")}</dt>
+            <dd className="font-medium text-ikram-deep">
               <time dateTime={user.created_at}>{new Date(user.created_at).toLocaleDateString(lang)}</time>
             </dd>
           </div>
@@ -155,16 +157,16 @@ function RoleProfileSummary({ user }) {
   }
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 space-y-4">
+    <section className="ikram-card p-5 sm:p-6 space-y-4">
       <div>
-        <h2 className="text-xl font-semibold text-gray-900">{t("verified_profile_info")}</h2>
-        <p className="text-xs text-gray-500 mt-1">{t("verified_fields_locked_note")}</p>
+        <h2 className="text-xl font-semibold font-heading text-ikram-deep">{t("verified_profile_info")}</h2>
+        <p className="text-xs text-ikram-earth mt-1">{t("verified_fields_locked_note")}</p>
       </div>
-      <dl className="grid gap-3 sm:grid-cols-2 text-sm rounded-xl bg-gray-50 p-4">
+      <dl className="grid gap-3 sm:grid-cols-2 text-sm rounded-brand bg-ikram-ivory border border-ikram-sage/35 p-4">
         {entries.map(([label, val]) => (
           <div key={label}>
-            <dt className="text-gray-500">{label}</dt>
-            <dd className="font-medium text-gray-900">{val || t("donor_not_provided")}</dd>
+            <dt className="text-ikram-earth">{label}</dt>
+            <dd className="font-medium text-ikram-deep">{val || t("donor_not_provided")}</dd>
           </div>
         ))}
       </dl>
@@ -215,10 +217,10 @@ function PhoneChangeForm({ user }) {
   };
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 space-y-4" aria-labelledby="change-phone-heading">
+    <section className="ikram-card p-5 sm:p-6 space-y-4" aria-labelledby="change-phone-heading">
       <div>
-        <h2 id="change-phone-heading" className="text-xl font-semibold text-gray-900">{t("change_phone_title")}</h2>
-        <p className="text-sm text-gray-500 mt-1">{t("change_phone_desc")}</p>
+        <h2 id="change-phone-heading" className="text-xl font-semibold font-heading text-ikram-deep">{t("change_phone_title")}</h2>
+        <p className="text-sm text-ikram-earth mt-1">{t("change_phone_desc")}</p>
       </div>
       {!otpSentTo ? (
         <form onSubmit={requestOtp} className="space-y-4" data-testid="phone-otp-request-form">
@@ -229,7 +231,7 @@ function PhoneChangeForm({ user }) {
         </form>
       ) : (
         <form onSubmit={verifyOtp} className="space-y-4" data-testid="phone-otp-verify-form">
-          <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+          <p className="text-sm text-status-success bg-status-success-bg border border-emerald-200 rounded-brand px-4 py-3">
             {t("phone_otp_check_notifications")} (<bdi>{otpSentTo}</bdi>)
           </p>
           <Field label={t("verification_code")} name="code" type="text" dir="ltr" required minLength={6} maxLength={6}
@@ -238,7 +240,7 @@ function PhoneChangeForm({ user }) {
           <div className="flex flex-wrap gap-3">
             <Submit busy={busy}>{t("verify_and_update_phone")}</Submit>
             <button type="button" onClick={() => { setOtpSentTo(null); setCode(""); setError(""); }}
-              className="px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-700 hover:bg-gray-50">
+              className="ikram-btn-secondary px-4 py-3 text-sm">
               {t("cancel")}
             </button>
           </div>
@@ -278,8 +280,8 @@ function PasswordForm() {
   };
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 space-y-5" aria-labelledby="account-password">
-      <h2 id="account-password" className="text-xl font-semibold text-gray-900">{t("change_password")}</h2>
+    <form onSubmit={submit} className="ikram-card p-5 sm:p-6 space-y-5" aria-labelledby="account-password">
+      <h2 id="account-password" className="text-xl font-semibold font-heading text-ikram-deep">{t("change_password")}</h2>
       <fieldset disabled={busy} className="space-y-5">
         <Field label={t("current_password")} name="current_password" type="password" autoComplete="current-password" required
           value={passwords.current_password} onChange={updatePassword} />
@@ -314,19 +316,19 @@ function accountError(error, t) {
 function Field({ label, ...props }) {
   return (
     <label className="block">
-      <span className="text-sm font-medium text-gray-700 mb-1.5 block">{label}</span>
-      <input className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-white focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none read-only:bg-gray-50" {...props} />
+      <span className="text-sm font-medium text-ikram-deep mb-1.5 block">{label}</span>
+      <input className="ikram-input px-4 py-3 text-sm" {...props} />
     </label>
   );
 }
 
 function FormError({ message }) {
-  return message && <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">{message}</p>;
+  return message && <p className="text-sm text-status-danger bg-status-danger-bg border border-red-200 rounded-brand px-4 py-3" role="alert">{message}</p>;
 }
 
 function Submit({ busy, children }) {
   return (
-    <button type="submit" disabled={busy} aria-busy={busy} className="px-5 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors disabled:opacity-60">
+    <button type="submit" disabled={busy} aria-busy={busy} className="ikram-btn-primary px-5 py-3 text-sm">
       {children}
     </button>
   );

@@ -6,10 +6,10 @@ import { api, formatApiError } from "../lib/api";
 import { StatusBadge } from "./Status";
 
 const empty = { search: "", category_id: "", status: "", expiration: "", beneficiary_type: "", type: "", from: "", to: "" };
-const field = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
-const button = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
-const link = "font-medium text-rose-700 underline";
-const panel = "rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5";
+const field = "ikram-input px-3 py-2 text-sm";
+const button = "ikram-btn-secondary px-4 py-2 text-sm";
+const link = "ikram-link underline";
+const panel = "ikram-card p-4 sm:p-5";
 
 export default function AdminFoodMonitoring({ donations }) {
   const { lang, t } = useLang();
@@ -172,22 +172,22 @@ export default function AdminFoodMonitoring({ donations }) {
   return (
     <div className="space-y-5">
       {donations && cancelRequests.length > 0 && (
-        <section className={panel + " border-amber-200 bg-amber-50/40 space-y-3"} data-testid="admin-cancellation-requests">
-          <h2 className="font-semibold text-amber-950">{t("pending_cancellation_requests")} ({cancelRequests.length})</h2>
+        <section className={panel + " border-amber-300 bg-status-warning-bg space-y-3"} data-testid="admin-cancellation-requests">
+          <h2 className="font-bold font-heading text-ikram-deep">{t("pending_cancellation_requests")} ({cancelRequests.length})</h2>
           <div className="space-y-2">
             {cancelRequests.map((cr) => (
-              <div key={cr.id} className="rounded-xl border border-amber-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div key={cr.id} className="rounded-brand border border-amber-200 bg-ikram-surface p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-sm">
-                  <div className="font-medium text-gray-900">#{cr.food_id} · {cr.food_title} ({cr.donor_name})</div>
-                  <div className="text-xs text-gray-600 mt-0.5">{t("cancellation_reason")}: {cr.reason}</div>
+                  <div className="font-semibold text-ikram-deep">#{cr.food_id} · {cr.food_title} ({cr.donor_name})</div>
+                  <div className="text-xs text-ikram-earth mt-0.5">{t("cancellation_reason")}: {cr.reason}</div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => handleReviewCancellationRequest(cr.id, "approve_available_only")}
-                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100">
+                    className="rounded-brand-sm border border-amber-300 bg-status-warning-bg px-3 py-1.5 text-xs font-medium text-status-warning hover:bg-amber-100/70">
                     {t("cancel_scope_available_only")}
                   </button>
                   <button type="button" onClick={() => handleReviewCancellationRequest(cr.id, "approve_all")}
-                    className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700">
+                    className="ikram-btn-danger px-3 py-1.5 text-xs">
                     {t("cancel_scope_all")}
                   </button>
                   <button type="button" onClick={() => handleReviewCancellationRequest(cr.id, "reject")}
@@ -228,9 +228,9 @@ export default function AdminFoodMonitoring({ donations }) {
                 </>}
               </dl>
               {!donations && detail.status === "pending" && (
-                <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
+                <div className="flex flex-wrap gap-2 border-t border-ikram-sage/35 pt-3">
                   <button type="button" onClick={() => handleAdminRequestDecision(detail.id, "accept")}
-                    className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600">
+                    className="ikram-btn-primary px-4 py-2 text-sm">
                     {t("accept")}
                   </button>
                   <button type="button" onClick={() => handleAdminRequestDecision(detail.id, "reject")}
@@ -240,8 +240,8 @@ export default function AdminFoodMonitoring({ donations }) {
                 </div>
               )}
               {donations && !["cancelled", "completed"].includes(detail.status) && (
-                <form onSubmit={handleAdminCancel} className="space-y-3 border-t border-gray-100 pt-3">
-                  <h3 className="font-medium text-sm text-gray-900">{t("admin_cancel_donation")}</h3>
+                <form onSubmit={handleAdminCancel} className="space-y-3 border-t border-ikram-sage/35 pt-3">
+                  <h3 className="font-semibold text-sm text-ikram-deep">{t("admin_cancel_donation")}</h3>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <select className={field} value={cancelScope} onChange={(e) => setCancelScope(e.target.value)}>
                       <option value="all">{t("cancel_scope_all")}</option>
@@ -250,7 +250,7 @@ export default function AdminFoodMonitoring({ donations }) {
                     <input required maxLength={1000} placeholder={t("cancellation_reason")} className={field + " sm:col-span-2"}
                       value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
                   </div>
-                  <button type="submit" disabled={cancelling} className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50">
+                  <button type="submit" disabled={cancelling} className="ikram-btn-danger px-4 py-2 text-sm">
                     {t("admin_cancel_donation")}
                   </button>
                 </form>
@@ -290,16 +290,16 @@ export default function AdminFoodMonitoring({ donations }) {
         ))}
         <button type="button" className={button} onClick={() => { setFilters(empty); setPage(1); }}>{t("users_reset")}</button>
       </div>
-      {invalid ? <p role="alert">{t("donation_invalid_range")}</p> : error ? <p role="alert" className="text-rose-700">
+      {invalid ? <p role="alert" className="text-status-danger">{t("donation_invalid_range")}</p> : error ? <p role="alert" className="text-status-danger">
         {error} <button className={link} onClick={() => setTick((v) => v + 1)}>{t("donor_retry")}</button>
-      </p> : !result ? <p role="status">{t("donor_loading")}</p> : result.data.length === 0 ?
-        <p role="status">{loading ? t("donor_loading") : t("no_data")}</p> :
-        <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white" aria-busy={loading}>
+      </p> : !result ? <p role="status" className="text-ikram-earth">{t("donor_loading")}</p> : result.data.length === 0 ?
+        <p role="status" className="text-ikram-earth">{loading ? t("donor_loading") : t("no_data")}</p> :
+        <div className="ikram-table-wrap" aria-busy={loading}>
           <table className="w-full text-sm" data-testid={donations ? "foods-table" : "requests-table"}>
-            <thead className="bg-gray-50 text-gray-700"><tr>{[...listColumns, "actions"].map((key) => (
+            <thead className="ikram-table-head text-xs"><tr>{[...listColumns, "actions"].map((key) => (
               <th key={key} scope="col" className="min-w-24 p-3 text-start">{t(key)}</th>
             ))}</tr></thead>
-            <tbody>{result.data.map((row) => <tr key={row.id} className="border-t border-gray-100">
+            <tbody>{result.data.map((row) => <tr key={row.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60">
               {(donations ? foodCells(row) : requestCells(row)).map((value, index) => <td key={listColumns[index]} className="p-3" dir="auto">{value ?? "—"}</td>)}
               <td className="p-3"><button type="button" className={link} onClick={() => {
                 setDetailError("");
@@ -329,7 +329,7 @@ function Expiration({ food }) {
   const minutes = Math.max(0, Math.ceil((food.seconds_until_expiry ?? 0) / 60));
   const condition = food.expiration_condition;
   const duration = new Intl.NumberFormat(lang, { style: "unit", unit: "minute", unitDisplay: "short" });
-  return <div className={condition === "expired" ? "text-rose-700" : condition === "near_expiration" ? "text-amber-800" : "text-gray-700"}>
+  return <div className={condition === "expired" ? "text-status-danger" : condition === "near_expiration" ? "text-status-warning" : "text-ikram-deep"}>
     <span className="font-medium">{t("expiration_" + condition)}</span>
     {minutes > 0 && <div className="text-xs">{duration.format(minutes)}</div>}
   </div>;

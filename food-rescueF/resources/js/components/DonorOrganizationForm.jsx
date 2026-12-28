@@ -37,7 +37,7 @@ const stepFields = [
   responsibleFields.map(({ name }) => name), ["identity_front", "identity_back"],
 ];
 const identityTypes = ".jpg,.jpeg,.png";
-const inputClass = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-200 outline-none";
+const inputClass = "ikram-input px-3 py-2.5 text-sm";
 
 export default function DonorOrganizationForm({ application, onSubmitted }) {
   const { t } = useLang();
@@ -161,13 +161,13 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
   const showStep = (section) => isApplication || step === section;
 
   return (
-    <section id="donor-organization" className="min-w-0 space-y-5 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
-      {!isApplication && <h2 className="text-xl font-semibold text-gray-900">{t("donor_organization_title")}</h2>}
-      {loadState === "loading" && <p role="status" className="text-sm text-gray-500">{t("donor_loading")}</p>}
+    <section id="donor-organization" className="ikram-card min-w-0 space-y-5 p-5 sm:p-6">
+      {!isApplication && <h2 className="text-xl font-semibold text-ikram-deep">{t("donor_organization_title")}</h2>}
+      {loadState === "loading" && <p role="status" className="text-sm text-ikram-earth">{t("donor_loading")}</p>}
       {loadState === "failed" && (
         <div className="space-y-2">
-          <p role="alert" className="text-sm text-rose-600">{t("donor_load_failed")}</p>
-          <button type="button" className="text-sm font-medium text-rose-600 underline" onClick={() => {
+          <p role="alert" className="text-sm text-status-danger">{t("donor_load_failed")}</p>
+          <button type="button" className="ikram-link text-sm underline" onClick={() => {
             setLoadState("loading");
             setLoadAttempt((attempt) => attempt + 1);
           }}>{t("donor_retry")}</button>
@@ -179,10 +179,10 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
       )}
       {loadState === "ready" && registration.can_submit && (
         <form onSubmit={submit} aria-busy={saving} className="space-y-5" data-testid="donor-organization-form">
-          {!isApplication && <p className="text-sm text-gray-600" role="status">{t("donor_step")} {step + 1} / {steps.length} · {t(steps[step])}</p>}
-          {registration.is_active && <p className="text-sm text-gray-600">{t("donor_update_review")}</p>}
+          {!isApplication && <p className="text-sm text-ikram-earth" role="status">{t("donor_step")} {step + 1} / {steps.length} · {t(steps[step])}</p>}
+          {registration.is_active && <p className="text-sm text-ikram-earth">{t("donor_update_review")}</p>}
           <fieldset disabled={saving || !showStep(0)} className={showStep(0) ? "grid min-w-0 gap-4 sm:grid-cols-2" : "hidden"}>
-            <legend className="mb-3 font-medium text-gray-900">{t("donor_organization_details")}</legend>
+            <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("donor_organization_details")}</legend>
             {renderFields(organizationFields)}
             <div className="sm:col-span-2">
               <LocationPicker
@@ -194,47 +194,47 @@ export default function DonorOrganizationForm({ application, onSubmitted }) {
             </div>
           </fieldset>
           <fieldset disabled={saving || !showStep(2)} className={showStep(2) ? "grid min-w-0 gap-4 sm:grid-cols-2" : "hidden"}>
-            <legend className="mb-3 font-medium text-gray-900">{t("donor_responsible_person")}</legend>
+            <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("donor_responsible_person")}</legend>
             {renderFields(responsibleFields)}
           </fieldset>
           <fieldset disabled={saving || !showStep(1)} className={showStep(1) ? "min-w-0" : "hidden"}>
-            <legend className="mb-3 font-medium text-gray-900">{t("donor_official_documents")}</legend>
+            <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("donor_official_documents")}</legend>
             {renderDocument("registration_document")}
           </fieldset>
           <fieldset disabled={saving || !showStep(3)} className={showStep(3) ? "grid min-w-0 gap-4 sm:grid-cols-2" : "hidden"}>
-            <legend className="mb-3 font-medium text-gray-900">{t("donor_identity_images")}</legend>
+            <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("donor_identity_images")}</legend>
             {renderDocument("identity_front", true)}
             {renderDocument("identity_back", true)}
           </fieldset>
           {!isApplication && step === steps.length - 1 && (
-            <dl className="grid gap-3 rounded-xl bg-gray-50 p-4 text-sm sm:grid-cols-2">
+            <dl className="grid gap-3 rounded-brand bg-ikram-ivory p-4 text-sm sm:grid-cols-2 border border-ikram-sage/40">
               {fields.map(({ name }) => (
                 <div key={name}>
-                  <dt className="font-medium">{t(`donor_${name}`)}</dt>
-                  <dd className="break-words text-gray-700" dir="auto">{name === "business_activity" ? t(`donor_activity_${details[name]}`) : (details[name] || t("donor_not_provided"))}</dd>
+                  <dt className="font-medium text-ikram-earth">{t(`donor_${name}`)}</dt>
+                  <dd className="break-words text-ikram-deep" dir="auto">{name === "business_activity" ? t(`donor_activity_${details[name]}`) : (details[name] || t("donor_not_provided"))}</dd>
                 </div>
               ))}
               {["registration_document", "identity_front", "identity_back"].map((name) => (
                 <div key={name}>
-                  <dt className="font-medium">{t(`donor_${name}`)}</dt>
-                  <dd className="break-all text-gray-700">{files[name]?.name || t(organization?.documents[name] ? "donor_uploaded" : "donor_not_provided")}</dd>
+                  <dt className="font-medium text-ikram-earth">{t(`donor_${name}`)}</dt>
+                  <dd className="break-all text-ikram-deep">{files[name]?.name || t(organization?.documents[name] ? "donor_uploaded" : "donor_not_provided")}</dd>
                 </div>
               ))}
             </dl>
           )}
-          {submitError && <p role="alert" className="text-sm text-rose-600">{t(submitError)}</p>}
+          {submitError && <p role="alert" className="text-sm text-status-danger">{t(submitError)}</p>}
           <div className="flex flex-wrap gap-3">
-            {!isApplication && step > 0 && <button type="button" disabled={saving} onClick={() => setStep(step - 1)} className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm">{t("donor_previous")}</button>}
-            <button type="submit" disabled={saving} className="rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-60">
+            {!isApplication && step > 0 && <button type="button" disabled={saving} onClick={() => setStep(step - 1)} className="ikram-btn-secondary px-5 py-2.5 text-sm">{t("donor_previous")}</button>}
+            <button type="submit" disabled={saving} className="ikram-btn-primary px-5 py-2.5 text-sm">
               {t(saving ? "donor_saving" : isApplication || step === steps.length - 1 ? "donor_submit_registration" : "donor_next")}
             </button>
           </div>
           {saving && progress !== null && (
-            <progress value={progress} max={100} aria-label={t("donor_upload_progress")} className="block w-full accent-rose-500" />
+            <progress value={progress} max={100} aria-label={t("donor_upload_progress")} className="block w-full accent-ikram-olive" />
           )}
         </form>
       )}
-      {!isApplication && <Link to="/restaurant" className="inline-block text-sm font-medium text-rose-700 underline">{t("dashboard")}</Link>}
+      {!isApplication && <Link to="/restaurant" className="ikram-link inline-block text-sm underline">{t("dashboard")}</Link>}
     </section>
   );
 }
@@ -255,15 +255,15 @@ function DetailField({ field, nameOnForm, value, onChange, invalid }) {
   };
 
   return (
-    <label className="min-w-0 space-y-1.5 text-sm text-gray-700">
-      <span className="block font-medium">{t(`donor_${name}`)}{!optional && <span aria-hidden="true" className="text-rose-600"> *</span>}</span>
+    <label className="min-w-0 space-y-1.5 text-sm text-ikram-deep">
+      <span className="block font-medium">{t(`donor_${name}`)}{!optional && <span aria-hidden="true" className="text-status-danger"> *</span>}</span>
       {options ? (
         <select {...props}>
           <option value="">{t("donor_choose_activity")}</option>
           {options.map((option) => <option key={option} value={option}>{t(`donor_activity_${option}`)}</option>)}
         </select>
       ) : multiline ? <textarea {...props} rows={2} /> : <input {...props} />}
-      {invalid && <span id={`donor-${name}-error`} className="block text-rose-600">{t(`donor_${name}_invalid`)}</span>}
+      {invalid && <span id={`donor-${name}-error`} className="block text-status-danger">{t(`donor_${name}_invalid`)}</span>}
     </label>
   );
 }
@@ -284,9 +284,9 @@ export function DocumentField({ name, identity, optional = false, file, onChange
   }, [file]);
 
   return (
-    <div className="min-w-0 space-y-2 rounded-xl border border-gray-200 p-3 text-sm">
+    <div className="min-w-0 space-y-2 rounded-brand border border-ikram-sage/50 bg-ikram-ivory/60 p-3 text-sm">
       <label className="block space-y-1.5">
-        <span className="block font-medium text-gray-700">{label}{!uploaded && !optional && <span aria-hidden="true" className="text-rose-600"> *</span>}</span>
+        <span className="block font-medium text-ikram-deep">{label}{!uploaded && !optional && <span aria-hidden="true" className="text-status-danger"> *</span>}</span>
         <input name={name} type="file" accept={identity ? identityTypes : `.pdf,${identityTypes}`} required={!uploaded && !optional}
           onChange={(event) => {
             const selected = event.target.files?.[0];
@@ -295,16 +295,16 @@ export function DocumentField({ name, identity, optional = false, file, onChange
             event.target.setCustomValidity(invalidFile ? t(identity ? "donor_image_invalid" : "donor_document_invalid") : "");
             if (invalidFile) event.target.reportValidity();
             onChange(name, selected);
-          }} className={`${inputClass} file:me-2 file:rounded-lg file:border-0 file:bg-rose-50 file:px-2 file:py-1 file:text-rose-700`}
+          }} className={`${inputClass} file:me-2 file:rounded-brand-sm file:border-0 file:bg-ikram-beige file:px-2.5 file:py-1 file:text-ikram-deep file:font-medium`}
           aria-invalid={invalid || undefined} aria-describedby={`donor-${name}-hint${invalid ? ` donor-${name}-error` : ""}`} />
       </label>
-      <p id={`donor-${name}-hint`} className="text-xs text-gray-500">{t(identity ? "donor_image_types" : "donor_document_types")}</p>
-      {invalid && <p id={`donor-${name}-error`} className="text-rose-600">{t(identity ? "donor_image_invalid" : "donor_document_invalid")}</p>}
-      {preview && <img src={preview} alt={`${t("donor_preview")} ${label}`} className="max-h-36 max-w-full rounded-lg border border-gray-100 object-contain" />}
-      {file?.type === "application/pdf" && <p className="break-all text-gray-700">{file.name}</p>}
+      <p id={`donor-${name}-hint`} className="text-xs text-ikram-earth">{t(identity ? "donor_image_types" : "donor_document_types")}</p>
+      {invalid && <p id={`donor-${name}-error`} className="text-status-danger">{t(identity ? "donor_image_invalid" : "donor_document_invalid")}</p>}
+      {preview && <img src={preview} alt={`${t("donor_preview")} ${label}`} className="max-h-36 max-w-full rounded-brand-sm border border-ikram-sage/40 object-contain" />}
+      {file?.type === "application/pdf" && <p className="break-all text-ikram-deep">{file.name}</p>}
       {uploaded && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-emerald-700">{t("donor_uploaded")}</span>
+          <span className="text-status-success font-medium">{t("donor_uploaded")}</span>
           {allowDownload && <DonorDocument name={name} allowPreview={false} />}
         </div>
       )}

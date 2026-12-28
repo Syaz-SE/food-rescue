@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="IKRAM Standalone App Icon - Embracing Olive Alif">
+  <rect x="0" y="0" width="512" height="512" rx="112" ry="112" fill="#F7F4EC"/>
+  <g id="ikram-symbol-embracing-alif">
+    <path id="symbol-alif" d="M 298 92 L 356 112 C 353 192, 352 268, 354 330 C 354 347, 340 359, 323 359 C 306 359, 294 347, 294 329 C 295 259, 296 177, 298 92 Z" fill="#35432D"/>
+    <path id="symbol-olive-leaf" d="M 272 316 C 198 312, 144 260, 138 172 C 137 156, 142 140, 154 130 C 188 139, 222 160, 246 194 C 272 230, 280 274, 272 316 Z" fill="#596B42"/>
+    <path id="symbol-hamza" d="M 358 384 C 332 372, 298 378, 291 398 C 287 411, 300 422, 320 420 L 364 414 L 357 437 L 286 447 C 274 449, 267 440, 272 429 C 274 423, 280 419, 288 418 C 274 410, 270 395, 278 380 C 289 358, 328 353, 364 367 Z" fill="#35432D"/>
+  </g>
+</svg>

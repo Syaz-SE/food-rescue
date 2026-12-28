@@ -1,92 +1,147 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Utensils, HeartHandshake, Truck, Sparkles } from "lucide-react";
+import { ArrowRight, Utensils, HeartHandshake, Truck, ShieldCheck } from "lucide-react";
 import { PublicLayout } from "../components/Layout";
+import BrandLogo from "../components/BrandLogo";
 import { useLang } from "../context/LangContext";
 
 export default function Landing() {
-  const { t, lang } = useLang();
+  const { t } = useLang();
+
   return (
     <PublicLayout>
-      <section className="max-w-7xl mx-auto px-6 pt-16 md:pt-24 pb-16 grid lg:grid-cols-2 gap-12 items-center">
+      {/* Hero Section */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 md:pt-20 pb-16 grid lg:grid-cols-2 gap-12 items-center">
         <div className="space-y-6">
-          <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-50 text-rose-600 text-xs font-medium border border-rose-100">
-            <Sparkles size={14} />
-            {t("tagline")}
-          </span>
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-gray-900 leading-[1.1]" style={{ fontFamily: lang === "ar" ? "Tajawal, sans-serif" : "Outfit, sans-serif" }}>
+          <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-ikram-beige text-ikram-deep text-xs sm:text-sm font-medium border border-ikram-sage/60 ikram-nav-font">
+            <BrandLogo variant="icon" theme="light" className="h-5 w-5" />
+            <span>{t("tagline")}</span>
+          </div>
+
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-heading tracking-tight text-ikram-deep leading-[1.18]">
             {t("hero_title")}
           </h1>
-          <p className="text-lg text-gray-600 max-w-xl leading-relaxed">{t("hero_sub")}</p>
+
+          <p className="text-base sm:text-lg text-ikram-earth max-w-xl leading-relaxed">
+            {t("hero_sub")}
+          </p>
+
           <div className="flex flex-wrap gap-3 pt-2">
             <Link
               to="/register"
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors"
+              className="ikram-btn-primary ikram-nav-font px-6 py-3.5 text-sm sm:text-base"
               data-testid="hero-get-started"
             >
-              {t("get_started")} <ArrowRight size={18} className="rtl:rotate-180" />
+              <span>{t("share_surplus_cta")}</span>
+              <ArrowRight size={18} strokeWidth={1.75} className="rtl:rotate-180" />
             </Link>
             <Link
               to="/login"
-              className="inline-flex items-center px-6 py-3.5 rounded-xl border border-gray-200 text-gray-700 hover:border-rose-300 hover:text-rose-600 font-medium transition-colors"
+              className="ikram-btn-secondary ikram-nav-font px-6 py-3.5 text-sm sm:text-base"
               data-testid="hero-login"
             >
               {t("login")}
             </Link>
           </div>
-          <div className="flex items-center gap-8 pt-6">
+
+          <div className="grid grid-cols-3 gap-4 sm:gap-8 pt-6 border-t border-ikram-sage/40 max-w-md">
             <Stat label={t("meals_saved")} value="12,480" />
             <Stat label={t("partners")} value="86" />
             <Stat label={t("cities_active")} value="14" />
           </div>
         </div>
+
+        {/* Official IKRAM Brand Showcase Card */}
         <div className="relative">
-          <div className="absolute inset-0 bg-rose-100/50 blur-3xl rounded-full" />
-          <img
-            src="https://static.prod-images.emergentagent.com/jobs/6e5bb3ab-8d4b-46ba-9afe-bbadd7971a95/images/f2ce08e4f51ec869c139d0e46cc35f7ec2fd07e5523bed9e395915c151ce4f83.png"
-            alt="Box of rescued groceries"
-            className="relative w-full max-w-lg mx-auto"
-          />
+          <div className="ikram-card-warm p-8 sm:p-10 shadow-brand-md relative overflow-hidden">
+            <div className="flex flex-col items-center text-center space-y-6">
+              <BrandLogo
+                variant="primary"
+                theme="light"
+                className="h-28 sm:h-36 w-auto"
+              />
+              <p className="text-base sm:text-lg font-heading font-bold text-ikram-deep">
+                {t("tagline")}
+              </p>
+              <div className="w-full grid grid-cols-3 gap-3 pt-2">
+                <MiniRolePill
+                  icon={<Utensils size={18} strokeWidth={1.75} />}
+                  label={t("for_restaurants")}
+                />
+                <MiniRolePill
+                  icon={<HeartHandshake size={18} strokeWidth={1.75} />}
+                  label={t("for_beneficiaries")}
+                />
+                <MiniRolePill
+                  icon={<Truck size={18} strokeWidth={1.75} />}
+                  label={t("for_volunteers")}
+                />
+              </div>
+              <div className="inline-flex items-center gap-2 text-xs text-ikram-earth bg-ikram-ivory/80 border border-ikram-sage/40 rounded-full px-4 py-1.5">
+                <ShieldCheck size={15} strokeWidth={1.75} className="text-ikram-olive" />
+                <span>{t("terms_and_conditions")}</span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section className="bg-gray-50 py-16 md:py-24">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight">{t("how_it_works")}</h2>
+      {/* How It Works */}
+      <section id="how-it-works" className="bg-ikram-beige/55 border-y border-ikram-sage/35 py-16 md:py-24">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="text-center mb-12 space-y-2">
+            <h2 className="text-3xl md:text-4xl font-bold font-heading text-ikram-deep tracking-tight">
+              {t("how_it_works")}
+            </h2>
+            <p className="text-sm sm:text-base text-ikram-earth max-w-2xl mx-auto">
+              {t("tagline")}
+            </p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
-            <HowCard icon={<Utensils />} title={t("step_restaurants")} desc={t("step_restaurants_d")} label={t("for_restaurants")} />
-            <HowCard icon={<HeartHandshake />} title={t("step_beneficiaries")} desc={t("step_beneficiaries_d")} label={t("for_beneficiaries")} />
-            <HowCard icon={<Truck />} title={t("step_volunteers")} desc={t("step_volunteers_d")} label={t("for_volunteers")} />
+            <HowCard
+              icon={<Utensils size={22} strokeWidth={1.75} />}
+              title={t("step_restaurants")}
+              desc={t("step_restaurants_d")}
+              label={t("for_restaurants")}
+            />
+            <HowCard
+              icon={<HeartHandshake size={22} strokeWidth={1.75} />}
+              title={t("step_beneficiaries")}
+              desc={t("step_beneficiaries_d")}
+              label={t("for_beneficiaries")}
+            />
+            <HowCard
+              icon={<Truck size={22} strokeWidth={1.75} />}
+              title={t("step_volunteers")}
+              desc={t("step_volunteers_d")}
+              label={t("for_volunteers")}
+            />
           </div>
         </div>
       </section>
 
-      <section className="max-w-7xl mx-auto px-6 py-16 md:py-24">
-        <div className="bg-gradient-to-br from-rose-50 to-white border border-rose-100 rounded-3xl p-10 md:p-14 text-center">
-          <h2 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight max-w-2xl mx-auto">
+      {/* Deep Olive CTA Banner showcasing official Light Logo on dark surface */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-16 md:py-24">
+        <div className="bg-ikram-deep text-ikram-ivory border border-ikram-olive rounded-brand-lg p-8 sm:p-12 md:p-14 text-center shadow-brand-lg space-y-5">
+          <BrandLogo variant="compact" theme="dark" className="h-10 mx-auto" />
+          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold font-heading text-ikram-ivory tracking-tight max-w-2xl mx-auto">
             {t("landing_cta")}
           </h2>
-          <p className="text-gray-600 mt-4 max-w-xl mx-auto">{t("landing_cta_sub")}</p>
-          <Link
-            to="/register"
-            className="mt-8 inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors"
-            data-testid="cta-signup"
-          >
-            {t("signup")} <ArrowRight size={18} className="rtl:rotate-180" />
-          </Link>
+          <p className="text-ikram-beige max-w-xl mx-auto text-sm sm:text-base">
+            {t("landing_cta_sub")}
+          </p>
+          <div className="pt-2">
+            <Link
+              to="/register"
+              className="inline-flex items-center gap-2 px-7 py-3.5 rounded-brand bg-ikram-olive hover:bg-ikram-olive-hover text-ikram-ivory border border-ikram-sage/40 font-semibold ikram-nav-font transition-colors"
+              data-testid="cta-signup"
+            >
+              <span>{t("share_surplus_cta")}</span>
+              <ArrowRight size={18} strokeWidth={1.75} className="rtl:rotate-180" />
+            </Link>
+          </div>
         </div>
       </section>
-
-      <footer className="border-t border-gray-100 py-8">
-        <div className="max-w-7xl mx-auto px-6 flex flex-wrap items-center justify-between gap-4 text-sm text-gray-400">
-          <span>© {new Date().getFullYear()} {t("app_name")}</span>
-          <Link to="/terms" className="text-gray-500 hover:text-rose-600 transition-colors" data-testid="footer-terms">
-            {t("terms_and_conditions")}
-          </Link>
-        </div>
-      </footer>
     </PublicLayout>
   );
 }
@@ -94,21 +149,32 @@ export default function Landing() {
 function Stat({ label, value }) {
   return (
     <div>
-      <div className="text-2xl font-bold text-gray-900">{value}</div>
-      <div className="text-xs text-gray-500 uppercase tracking-wider mt-1">{label}</div>
+      <div className="text-2xl font-bold font-heading text-ikram-deep tabular-nums">{value}</div>
+      <div className="text-xs text-ikram-earth mt-1">{label}</div>
+    </div>
+  );
+}
+
+function MiniRolePill({ icon, label }) {
+  return (
+    <div className="rounded-brand bg-ikram-surface border border-ikram-sage/45 p-3 flex flex-col items-center gap-1.5 text-center shadow-brand-sm">
+      <span className="text-ikram-olive">{icon}</span>
+      <span className="text-[11px] font-medium text-ikram-deep ikram-nav-font leading-tight">
+        {label}
+      </span>
     </div>
   );
 }
 
 function HowCard({ icon, title, desc, label }) {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-7 shadow-sm hover:shadow-md transition-shadow">
-      <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-5">
+    <div className="ikram-card p-7 hover:shadow-brand-md transition-shadow">
+      <div className="w-12 h-12 rounded-brand bg-ikram-olive-soft text-ikram-olive border border-ikram-sage/40 flex items-center justify-center mb-5">
         {icon}
       </div>
-      <div className="text-xs uppercase tracking-wider text-rose-500 font-medium mb-2">{label}</div>
-      <h3 className="text-lg font-semibold text-gray-900 mb-2">{title}</h3>
-      <p className="text-sm text-gray-600 leading-relaxed">{desc}</p>
+      <div className="text-xs ikram-nav-font text-ikram-olive font-semibold mb-2">{label}</div>
+      <h3 className="text-lg font-bold font-heading text-ikram-deep mb-2">{title}</h3>
+      <p className="text-sm text-ikram-earth leading-relaxed">{desc}</p>
     </div>
   );
 }

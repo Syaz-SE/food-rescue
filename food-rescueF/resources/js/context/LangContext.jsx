@@ -49,8 +49,13 @@ const dict = {
     benefit_cancel_confirm: "Cancel this request and release any remaining reservation?",
     benefit_updated: "Request updated",
     food_cancel_confirm: "Cancel this donation? Its history will remain available to administration.",
-    app_name: "RescueBite",
-    tagline: "Save food. Feed hope.",
+    app_name: "IKRAM",
+    tagline: "Preserving blessings, sharing goodness.",
+    share_surplus_cta: "Share Surplus Food",
+    nav_how_it_works: "How it works",
+    nav_browse_donations: "Browse donations",
+    nav_menu: "Menu",
+    footer_rights: "All rights reserved to IKRAM Platform.",
     hero_title: "Turn surplus into second chances",
     hero_sub: "A simple platform connecting restaurants, beneficiaries, and volunteers to rescue good food that would otherwise be wasted.",
     get_started: "Get started",
@@ -728,9 +733,14 @@ const dict = {
     benefit_cancel_confirm: "إلغاء الطلب وتحرير الكمية المحجوزة المتبقية؟",
     benefit_updated: "تم تحديث الطلب",
     food_cancel_confirm: "إلغاء هذا التبرع؟ سيبقى سجله متاحاً للإدارة.",
-    app_name: "RescueBite",
-    tagline: "أنقذ الطعام. أنعش الأمل.",
-    hero_title: "حوّل الفائض إلى فرصة ثانية",
+    app_name: "إكرام",
+    tagline: "نحفظ النعمة، ونشارك الخير.",
+    share_surplus_cta: "شارك فائض الطعام",
+    nav_how_it_works: "كيف تعمل المنصة",
+    nav_browse_donations: "تصفح التبرعات",
+    nav_menu: "القائمة",
+    footer_rights: "جميع الحقوق محفوظة لمنصة إكرام.",
+    hero_title: "نحفظ النعمة، ونشارك الخير",
     hero_sub: "منصة بسيطة تربط المطاعم، المستفيدين، والمتطوعين لإنقاذ الطعام الذي كان سيُهدر.",
     get_started: "ابدأ الآن",
     login: "تسجيل الدخول",
@@ -1364,12 +1374,16 @@ const dict = {
 const LangContext = createContext(null);
 
 export function LangProvider({ children }) {
-  const [lang, setLang] = useState(() => localStorage.getItem("lang") || "en");
+  const [lang, setLang] = useState(() => localStorage.getItem("lang") || "ar");
 
   useEffect(() => {
     const dir = lang === "ar" ? "rtl" : "ltr";
     document.documentElement.setAttribute("dir", dir);
     document.documentElement.setAttribute("lang", lang);
+    document.title =
+      lang === "ar"
+        ? "إكرام | نحفظ النعمة، ونشارك الخير."
+        : "IKRAM | Preserving blessings, sharing goodness.";
     localStorage.setItem("lang", lang);
   }, [lang]);
 

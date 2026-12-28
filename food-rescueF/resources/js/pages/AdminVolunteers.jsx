@@ -8,11 +8,11 @@ import { api, formatApiError } from "../lib/api";
 
 const endpoint = "/admin/volunteers";
 const emptyFilters = { search: "", status: "", review_status: "", availability_status: "" };
-const card = "rounded-2xl border border-gray-100 bg-white p-5 shadow-sm";
-const control = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
-const button = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
-const primary = "rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50";
-const link = "font-medium text-rose-700 underline";
+const card = "ikram-card p-5";
+const control = "ikram-input px-3 py-2 text-sm";
+const button = "ikram-btn-secondary px-4 py-2 text-sm";
+const primary = "ikram-btn-primary px-4 py-2 text-sm";
+const link = "ikram-link underline";
 
 export function AdminVolunteers() {
   const { t } = useLang();
@@ -42,7 +42,7 @@ export function AdminVolunteers() {
   return (
     <DashboardLayout role="admin">
       <div className="space-y-5">
-        <h1 className="text-3xl font-bold text-gray-900">{t("admin_volunteers")}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep">{t("admin_volunteers")}</h1>
         <div className={card + " grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5"}>
           <label className="space-y-1 text-sm font-medium">
             <span>{t("users_search")}</span>
@@ -78,14 +78,14 @@ export function AdminVolunteers() {
         </div>
 
         {!result ? (
-          failed ? <p role="alert" className="text-rose-700">{t("users_load_error")} <button type="button" className={link} onClick={() => setAttempt((a) => a + 1)}>{t("donor_retry")}</button></p>
-            : <p role="status" className="text-gray-600">{t("users_loading")}</p>
+          failed ? <p role="alert" className="text-status-danger">{t("users_load_error")} <button type="button" className={link} onClick={() => setAttempt((a) => a + 1)}>{t("donor_retry")}</button></p>
+            : <p role="status" className="text-ikram-earth">{t("users_loading")}</p>
         ) : result.data.length === 0 ? (
-          <p role="status" className="text-gray-600">{t("no_data")}</p>
+          <p role="status" className="text-ikram-earth">{t("no_data")}</p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white">
+          <div className="ikram-table-wrap">
             <table className="w-full text-sm" data-testid="volunteers-table">
-              <thead className="bg-gray-50 text-gray-600">
+              <thead className="ikram-table-head text-xs">
                 <tr>
                   <th className="p-3 text-start">{t("users_full_name")}</th>
                   <th className="p-3 text-start">{t("users_phone_number")}</th>
@@ -165,11 +165,11 @@ export function AdminVolunteerDetails() {
       <div className="space-y-5">
         <Link className={link} to={endpoint}>{t("admin_volunteers")}</Link>
         {!record ? (
-          failed ? <p role="alert" className="text-rose-700">{t("users_load_error")} <button type="button" className={link} onClick={() => setAttempt((a) => a + 1)}>{t("donor_retry")}</button></p>
-            : <p role="status" className="text-gray-600">{t("users_loading")}</p>
+          failed ? <p role="alert" className="text-status-danger">{t("users_load_error")} <button type="button" className={link} onClick={() => setAttempt((a) => a + 1)}>{t("donor_retry")}</button></p>
+            : <p role="status" className="text-ikram-earth">{t("users_loading")}</p>
         ) : (
           <>
-            <h1 className="text-3xl font-bold text-gray-900">{record.name}</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep">{record.name}</h1>
 
             <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Stat label={t("active_assignments")} value={record.performance?.active_assignments_count ?? 0} />
@@ -193,8 +193,8 @@ export function AdminVolunteerDetails() {
                   ["users_availability_status", t("users_value_" + (record.availability_status || "available"))],
                 ].map(([label, val]) => (
                   <div key={label}>
-                    <dt className="text-gray-500">{t(label)}</dt>
-                    <dd className="font-medium text-gray-900" dir="auto">{val || t("donor_not_provided")}</dd>
+                    <dt className="text-ikram-earth">{t(label)}</dt>
+                    <dd className="font-medium text-ikram-deep" dir="auto">{val || t("donor_not_provided")}</dd>
                   </div>
                 ))}
               </dl>
@@ -215,26 +215,26 @@ export function AdminVolunteerDetails() {
             </section>
 
             <section className={card + " space-y-4"}>
-              <h2 className="font-semibold text-gray-900">{t("donor_documents")}</h2>
+              <h2 className="font-bold font-heading text-ikram-deep">{t("donor_documents")}</h2>
               {Object.values(record.documents || {}).some(Boolean) ? (
                 <div className="grid gap-3 sm:grid-cols-3">
                   {Object.entries(record.documents).map(([name, available]) => (
-                    <div key={name} className="min-w-0 space-y-2 rounded-xl border border-gray-200 p-3">
-                      <p className="text-sm font-medium">{t("donor_" + name)}</p>
+                    <div key={name} className="min-w-0 space-y-2 rounded-brand border border-ikram-sage/50 bg-ikram-ivory/60 p-3">
+                      <p className="text-sm font-medium text-ikram-deep">{t("donor_" + name)}</p>
                       {available ? <DonorDocument key={name + record.registration.version} endpoint={url} name={name} version={record.registration.version} />
-                        : <p className="text-sm text-gray-600">{t("donor_not_provided")}</p>}
+                        : <p className="text-sm text-ikram-earth">{t("donor_not_provided")}</p>}
                     </div>
                   ))}
                 </div>
-              ) : <p className="text-sm text-gray-600">{t("donor_not_provided")}</p>}
+              ) : <p className="text-sm text-ikram-earth">{t("donor_not_provided")}</p>}
             </section>
 
             <section className={card + " space-y-4"}>
-              <h2 className="font-semibold text-gray-900">{t("deliveries")}</h2>
+              <h2 className="font-bold font-heading text-ikram-deep">{t("deliveries")}</h2>
               {record.recent_deliveries?.length > 0 ? (
-                <div className="overflow-x-auto rounded-xl border border-gray-100">
+                <div className="ikram-table-wrap overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-gray-50 text-gray-600">
+                    <thead className="ikram-table-head">
                       <tr>
                         <th className="p-3 text-start">#</th>
                         <th className="p-3 text-start">{t("title")}</th>
@@ -244,17 +244,17 @@ export function AdminVolunteerDetails() {
                     </thead>
                     <tbody>
                       {record.recent_deliveries.map((d) => (
-                        <tr key={d.id} className="border-t border-gray-100">
-                          <td className="p-3 tabular-nums">{d.id}</td>
-                          <td className="p-3">{d.food_title ?? d.request?.food_title ?? "—"}</td>
-                          <td className="p-3">{d.status}</td>
-                          <td className="p-3">{d.created_at ? new Date(d.created_at).toLocaleDateString(lang) : "—"}</td>
+                        <tr key={d.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60">
+                          <td className="p-3 tabular-nums text-ikram-earth">{d.id}</td>
+                          <td className="p-3 text-ikram-deep">{d.food_title ?? d.request?.food_title ?? "—"}</td>
+                          <td className="p-3 text-ikram-deep">{d.status}</td>
+                          <td className="p-3 text-ikram-earth">{d.created_at ? new Date(d.created_at).toLocaleDateString(lang) : "—"}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              ) : <p className="text-sm text-gray-600">{t("no_data")}</p>}
+              ) : <p className="text-sm text-ikram-earth">{t("no_data")}</p>}
             </section>
           </>
         )}
@@ -268,8 +268,8 @@ export function AdminVolunteerDetails() {
 function Stat({ label, value }) {
   return (
     <div className={card}>
-      <dt className="text-xs text-gray-500">{label}</dt>
-      <dd className="mt-1 text-2xl font-bold text-gray-900 tabular-nums">{value}</dd>
+      <dt className="text-xs text-ikram-earth">{label}</dt>
+      <dd className="mt-1 text-2xl font-bold font-heading text-ikram-deep tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -308,18 +308,18 @@ function VolunteerReviewDialog({ decision, record, url, onClose, onChanged }) {
   };
 
   return (
-    <dialog ref={dialog} className="w-[calc(100%-2rem)] max-w-md rounded-2xl p-5 backdrop:bg-black/40"
+    <dialog ref={dialog} className="w-[calc(100%-2rem)] max-w-md rounded-brand-lg bg-ikram-surface border border-ikram-sage/55 p-5 backdrop:bg-ikram-deep/45"
       onCancel={(e) => { e.preventDefault(); if (!saving) onClose(); }}>
       <form onSubmit={submit} className="space-y-4">
-        <h2 className="text-lg font-semibold">{t("donor_confirm_" + decision)}</h2>
-        <p>{record.name}</p>
+        <h2 className="text-lg font-bold font-heading text-ikram-deep">{t("donor_confirm_" + decision)}</h2>
+        <p className="text-ikram-deep">{record.name}</p>
         {decision === "reject" && (
-          <label className="block space-y-1 text-sm font-medium">
+          <label className="block space-y-1 text-sm font-medium text-ikram-deep">
             <span>{t("donor_reason")}</span>
             <textarea required maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} rows={4} className={control} />
           </label>
         )}
-        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+        {error && <p role="alert" className="text-sm text-status-danger">{error}</p>}
         <div className="flex flex-wrap gap-3">
           <button type="submit" className={primary} disabled={saving}>{t("confirm")}</button>
           <button type="button" className={button} disabled={saving} onClick={onClose}>{t("cancel")}</button>

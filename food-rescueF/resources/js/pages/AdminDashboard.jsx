@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Users, Utensils, Truck, Activity, Inbox, CheckCircle2, Recycle, Package, Download, AlertTriangle } from "lucide-react";
 import { DashboardLayout } from "../components/Layout";
+import { LoadingState } from "../components/IkramUI";
 import AdminFoodMonitoring from "../components/AdminFoodMonitoring";
 import { StatusBadge } from "../components/Status";
 import { useLang } from "../context/LangContext";
@@ -96,20 +97,21 @@ export default function AdminDashboard({ tab = "overview" }) {
   return (
     <DashboardLayout role="admin">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("admin_dashboard")}</h1>
-        <p className="text-gray-500 mt-1">{t(`admin_${tab}`)}</p>
-        <div className="mt-2 flex flex-wrap gap-4 text-sm font-medium text-rose-700 lg:hidden">
-          <Link to="/admin/donors" className="underline">{t("admin_donors")}</Link>
-          <Link to="/admin/beneficiaries" className="underline">{t("admin_beneficiaries")}</Link>
-          <Link to="/admin/volunteers" className="underline">{t("admin_volunteers")}</Link>
-          <Link to="/admin/matching" className="underline">{t("admin_matching")}</Link>
+        <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep tracking-tight">{t("admin_dashboard")}</h1>
+        <p className="text-ikram-earth mt-1 text-sm">{t(`admin_${tab}`)}</p>
+        <div className="mt-2 flex flex-wrap gap-4 text-sm font-medium lg:hidden">
+          <Link to="/admin/donors" className="ikram-link underline">{t("admin_donors")}</Link>
+          <Link to="/admin/beneficiaries" className="ikram-link underline">{t("admin_beneficiaries")}</Link>
+          <Link to="/admin/volunteers" className="ikram-link underline">{t("admin_volunteers")}</Link>
+          <Link to="/admin/matching" className="ikram-link underline">{t("admin_matching")}</Link>
+          <Link to="/admin/feedback" className="ikram-link underline">{t("admin_feedback")}</Link>
         </div>
       </div>
 
       {["foods", "requests"].includes(tab) ? (
         <AdminFoodMonitoring key={tab} donations={tab === "foods"} />
       ) : loading ? (
-        <div className="py-20 text-center text-gray-400">...</div>
+        <LoadingState />
       ) : tab === "overview" ? (
         <div className="space-y-6">
           {overview && <OverviewGrid overview={overview} t={t} />}
@@ -148,14 +150,14 @@ function OverviewGrid({ overview, t }) {
       {cards.map((c, i) => (
         <div
           key={i}
-          className={`bg-white rounded-2xl p-5 shadow-sm border ${c.accent ? "border-rose-200" : "border-gray-100"}`}
+          className={`ikram-card p-5 ${c.accent ? "border-ikram-olive/60 bg-ikram-beige/45" : ""}`}
           data-testid={`stat-${i}`}
         >
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${c.accent ? "bg-rose-50 text-rose-600" : "bg-gray-50 text-gray-500"}`}>
+          <div className={`w-10 h-10 rounded-brand flex items-center justify-center mb-3 ${c.accent ? "bg-ikram-olive text-ikram-ivory" : "bg-ikram-beige text-ikram-olive"}`}>
             {c.icon}
           </div>
-          <div className="text-xs uppercase tracking-wider text-gray-400">{c.label}</div>
-          <div className={`text-3xl font-bold mt-1 ${c.accent ? "text-rose-600" : "text-gray-900"}`}>{c.value}</div>
+          <div className="text-xs text-ikram-earth font-medium">{c.label}</div>
+          <div className={`text-3xl font-bold font-heading tabular-nums mt-1 ${c.accent ? "text-ikram-olive" : "text-ikram-deep"}`}>{c.value}</div>
         </div>
       ))}
     </div>
@@ -176,13 +178,13 @@ function ComprehensiveLedger({ comprehensive, t }) {
     [t("donor_expired"), d.expired ?? 0],
   ];
   return (
-    <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
-      <h2 className="font-semibold text-gray-900">{t("comprehensive_quantity_ledger")}</h2>
+    <section className="ikram-card p-5 space-y-3">
+      <h2 className="font-bold font-heading text-ikram-deep">{t("comprehensive_quantity_ledger")}</h2>
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {items.map(([label, val]) => (
-          <div key={label} className="rounded-xl bg-gray-50 p-3">
-            <dt className="text-xs text-gray-500">{label}</dt>
-            <dd className="text-xl font-bold text-gray-900 tabular-nums mt-1">{val}</dd>
+          <div key={label} className="rounded-brand bg-ikram-ivory border border-ikram-sage/35 p-3">
+            <dt className="text-xs text-ikram-earth">{label}</dt>
+            <dd className="text-xl font-bold font-heading text-ikram-deep tabular-nums mt-1">{val}</dd>
           </div>
         ))}
       </dl>
@@ -192,17 +194,17 @@ function ComprehensiveLedger({ comprehensive, t }) {
 
 function ExpiringFoodsCard({ items, t }) {
   return (
-    <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3" data-testid="expiring-foods-list">
+    <section className="ikram-card p-5 space-y-3" data-testid="expiring-foods-list">
       <div className="flex items-center gap-2">
-        <AlertTriangle size={18} className="text-amber-600" />
-        <h2 className="font-semibold text-gray-900">{t("expiring_and_expired_donations")}</h2>
+        <AlertTriangle size={18} strokeWidth={1.75} className="text-status-warning" />
+        <h2 className="font-bold font-heading text-ikram-deep">{t("expiring_and_expired_donations")}</h2>
       </div>
       {items.length === 0 ? (
-        <p className="text-sm text-gray-500">{t("no_data")}</p>
+        <p className="text-sm text-ikram-earth">{t("no_data")}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-gray-600">
+            <thead className="ikram-table-head text-xs">
               <tr>
                 <th className="p-3 text-start">#</th>
                 <th className="p-3 text-start">{t("title")}</th>
@@ -213,18 +215,18 @@ function ExpiringFoodsCard({ items, t }) {
             </thead>
             <tbody>
               {items.map((f) => (
-                <tr key={f.id} className="border-t border-gray-100">
+                <tr key={f.id} className="border-t border-ikram-sage/30">
                   <td className="p-3 tabular-nums">{f.id}</td>
                   <td className="p-3 font-medium">
-                    <Link to={`/admin/foods?food=${f.id}`} className="text-rose-700 hover:underline">{f.title}</Link>
+                    <Link to={`/admin/foods?food=${f.id}`} className="ikram-link">{f.title}</Link>
                   </td>
                   <td className="p-3 tabular-nums">{f.remaining_quantity ?? f.quantity}</td>
                   <td className="p-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${f.expiration_condition === "expired" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
+                    <span className={`ikram-badge px-2.5 py-0.5 rounded-full text-xs font-medium ${f.expiration_condition === "expired" ? "bg-status-danger-bg text-status-danger" : "bg-status-warning-bg text-status-warning"}`}>
                       {t("expiration_" + f.expiration_condition)}
                     </span>
                   </td>
-                  <td className="p-3 text-xs text-gray-600">{f.expiry_datetime ? new Date(f.expiry_datetime).toLocaleString() : "—"}</td>
+                  <td className="p-3 text-xs text-ikram-earth">{f.expiry_datetime ? new Date(f.expiry_datetime).toLocaleString() : "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -273,28 +275,28 @@ function DeliveriesPanel({ state, filters, setFilters, reload, t }) {
   return (
     <div className="space-y-6">
       {unassigned.length > 0 && (
-        <section className="bg-white rounded-2xl border border-amber-200 p-5 shadow-sm space-y-3" data-testid="unassigned-deliveries">
-          <h2 className="font-semibold text-gray-900">{t("unassigned_delivery_requests")} ({unassigned.length})</h2>
+        <section className="ikram-card border-amber-300 p-5 space-y-3" data-testid="unassigned-deliveries">
+          <h2 className="font-bold font-heading text-ikram-deep">{t("unassigned_delivery_requests")} ({unassigned.length})</h2>
           <div className="space-y-3">
             {unassigned.map((req) => {
               const suggestions = suggestedByRequest[req.id];
               return (
-                <div key={req.id} className="rounded-xl border border-gray-200 p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div key={req.id} className="rounded-brand border border-ikram-sage/45 bg-ikram-ivory/60 p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div className="text-sm">
-                    <div className="font-medium text-gray-900">#{req.id} · {req.food_title}</div>
-                    <div className="text-xs text-gray-600">{t("from")}: {req.restaurant_name} → {t("to")}: {req.beneficiary_name} ({req.delivery_address})</div>
+                    <div className="font-semibold text-ikram-deep">#{req.id} · {req.food_title}</div>
+                    <div className="text-xs text-ikram-earth">{t("from")}: {req.restaurant_name} → {t("to")}: {req.beneficiary_name} ({req.delivery_address})</div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {!suggestions ? (
                       <button type="button" onClick={() => loadSuggestions(req.id)}
-                        className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-medium hover:bg-gray-50">
+                        className="ikram-btn-secondary px-3 py-2 text-xs">
                         {t("load_suggested_volunteers")}
                       </button>
                     ) : suggestions.length === 0 ? (
-                      <span className="text-xs text-gray-500">{t("no_available_volunteers")}</span>
+                      <span className="text-xs text-ikram-earth">{t("no_available_volunteers")}</span>
                     ) : (
                       <>
-                        <select className="rounded-xl border border-gray-200 px-3 py-2 text-xs bg-white"
+                        <select className="ikram-input w-auto px-3 py-2 text-xs"
                           value={selectedVol[req.id] || ""} onChange={(e) => setSelectedVol((p) => ({ ...p, [req.id]: e.target.value }))}>
                           {suggestions.map((v) => (
                             <option key={v.volunteer_id} value={v.volunteer_id}>
@@ -303,7 +305,7 @@ function DeliveriesPanel({ state, filters, setFilters, reload, t }) {
                           ))}
                         </select>
                         <button type="button" disabled={busyId === req.id} onClick={() => assign(req.id)}
-                          className="rounded-xl bg-rose-500 px-3 py-2 text-xs font-medium text-white hover:bg-rose-600 disabled:opacity-50">
+                          className="ikram-btn-primary px-3 py-2 text-xs">
                           {t("assign_volunteer")}
                         </button>
                       </>
@@ -316,18 +318,18 @@ function DeliveriesPanel({ state, filters, setFilters, reload, t }) {
         </section>
       )}
 
-      <div className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-wrap gap-3 items-center">
+      <div className="ikram-card p-4 flex flex-wrap gap-3 items-center">
         <input
           type="search"
           placeholder={t("search_placeholder")}
           value={filters.search}
           onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-          className="flex-1 min-w-48 rounded-xl border border-gray-200 px-3 py-2 text-sm"
+          className="ikram-input flex-1 min-w-48 px-3 py-2 text-sm"
         />
         <select
           value={filters.status}
           onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
-          className="rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+          className="ikram-input w-auto px-3 py-2 text-sm"
         >
           <option value="">{t("donor_all_statuses")}</option>
           {DELIVERY_STATUSES.map((s) => (
@@ -337,11 +339,11 @@ function DeliveriesPanel({ state, filters, setFilters, reload, t }) {
       </div>
 
       {deliveries.length === 0 ? (
-        <div className="py-16 text-center text-gray-400 bg-white border border-dashed border-gray-200 rounded-2xl">{t("no_data")}</div>
+        <div className="py-16 text-center text-ikram-earth bg-ikram-surface border border-dashed border-ikram-sage rounded-brand-lg">{t("no_data")}</div>
       ) : (
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto shadow-sm" data-testid="deliveries-table">
+        <div className="ikram-table-wrap" data-testid="deliveries-table">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-gray-500 uppercase text-xs tracking-wider">
+            <thead className="ikram-table-head text-xs">
               <tr>
                 <th className="p-4 text-start">#</th>
                 <th className="p-4 text-start">{t("title")}</th>
@@ -354,14 +356,14 @@ function DeliveriesPanel({ state, filters, setFilters, reload, t }) {
             </thead>
             <tbody>
               {deliveries.map((d) => (
-                <tr key={d.id} className="border-t border-gray-100 hover:bg-gray-50/50">
+                <tr key={d.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60">
                   <td className="p-4 tabular-nums">{d.id}</td>
-                  <td className="p-4 font-medium text-gray-900">{d.food_title || d.request?.food_title || "—"}</td>
-                  <td className="p-4 text-gray-600">{d.restaurant_name || d.request?.restaurant_name || "—"}</td>
-                  <td className="p-4 text-gray-600">{d.beneficiary_name || d.request?.beneficiary_name || "—"}</td>
-                  <td className="p-4 text-gray-600">{d.volunteer_name || "—"}</td>
+                  <td className="p-4 font-medium text-ikram-deep">{d.food_title || d.request?.food_title || "—"}</td>
+                  <td className="p-4 text-ikram-earth">{d.restaurant_name || d.request?.restaurant_name || "—"}</td>
+                  <td className="p-4 text-ikram-earth">{d.beneficiary_name || d.request?.beneficiary_name || "—"}</td>
+                  <td className="p-4 text-ikram-earth">{d.volunteer_name || "—"}</td>
                   <td className="p-4"><StatusBadge status={d.status} /></td>
-                  <td className="p-4 text-xs text-gray-500">{d.decline_reason || d.delivery_address || "—"}</td>
+                  <td className="p-4 text-xs text-ikram-earth">{d.decline_reason || d.delivery_address || "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -413,75 +415,75 @@ function AnalyticsView({ analytics, overview, comprehensive, expiring, t }) {
       <ExpiringFoodsCard items={expiring} t={t} />
 
       {/* Periodic Reports Export */}
-      <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4" data-testid="admin-reports-panel">
-        <h3 className="font-semibold text-gray-900">{t("admin_reports")}</h3>
+      <section className="ikram-card p-6 space-y-4" data-testid="admin-reports-panel">
+        <h3 className="font-bold font-heading text-ikram-deep">{t("admin_reports")}</h3>
         <div className="grid gap-3 sm:grid-cols-4 items-end">
           <label className="text-sm space-y-1">
-            <span className="text-gray-600">{t("report_type_label")}</span>
-            <select value={reportType} onChange={(e) => setReportType(e.target.value)} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white">
+            <span className="text-ikram-earth">{t("report_type_label")}</span>
+            <select value={reportType} onChange={(e) => setReportType(e.target.value)} className="ikram-input px-3 py-2 text-sm">
               {REPORT_TYPES.map((type) => (
                 <option key={type} value={type}>{t("report_type_" + type)}</option>
               ))}
             </select>
           </label>
           <label className="text-sm space-y-1">
-            <span className="text-gray-600">{t("donation_submitted_from")}</span>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+            <span className="text-ikram-earth">{t("donation_submitted_from")}</span>
+            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="ikram-input px-3 py-2 text-sm" />
           </label>
           <label className="text-sm space-y-1">
-            <span className="text-gray-600">{t("donation_submitted_to")}</span>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" />
+            <span className="text-ikram-earth">{t("donation_submitted_to")}</span>
+            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="ikram-input px-3 py-2 text-sm" />
           </label>
           <div className="flex gap-2">
             <button type="button" disabled={busyReport} onClick={() => fetchReport("json")}
-              className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50">
+              className="ikram-btn-secondary flex-1 px-3 py-2 text-sm">
               {t("preview_report")}
             </button>
             <button type="button" disabled={busyReport} onClick={() => fetchReport("csv")}
-              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500 px-3 py-2 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50">
-              <Download size={14} /> CSV
+              className="ikram-btn-primary flex-1 px-3 py-2 text-sm">
+              <Download size={14} strokeWidth={1.75} /> CSV
             </button>
           </div>
         </div>
 
         {reportData && (
-          <div className="overflow-x-auto rounded-xl border border-gray-100">
-            <p className="p-3 text-xs text-gray-500 bg-gray-50">
+          <div className="overflow-x-auto rounded-brand border border-ikram-sage/45">
+            <p className="p-3 text-xs text-ikram-earth bg-ikram-beige/60">
               {t("report_type_" + reportData.report_type)} — {reportData.count} rows
             </p>
             {reportData.rows.length > 0 ? (
               <table className="w-full text-xs">
-                <thead className="bg-gray-50 text-gray-600">
+                <thead className="ikram-table-head">
                   <tr>
                     {reportData.columns.map((col) => <th key={col} className="p-2 text-start">{col}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {reportData.rows.slice(0, 50).map((row, idx) => (
-                    <tr key={idx} className="border-t border-gray-100">
+                    <tr key={idx} className="border-t border-ikram-sage/30">
                       {reportData.columns.map((col) => <td key={col} className="p-2">{String(row[col] ?? "—")}</td>)}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            ) : <p className="p-4 text-sm text-gray-500">{t("no_data")}</p>}
+            ) : <p className="p-4 text-sm text-ikram-earth">{t("no_data")}</p>}
           </div>
         )}
       </section>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6" data-testid="analytics-chart">
-        <h3 className="font-semibold text-gray-900 mb-6">{t("stats_meals_saved")} — last 7 days</h3>
+      <div className="ikram-card p-6" data-testid="analytics-chart">
+        <h3 className="font-bold font-heading text-ikram-deep mb-6">{t("stats_meals_saved")} — last 7 days</h3>
         <div className="flex items-end gap-3 h-48">
           {analytics.map((d) => (
             <div key={d.date} className="flex-1 flex flex-col items-center gap-2">
-              <div className="w-full bg-rose-50 rounded-xl relative" style={{ height: "100%" }}>
+              <div className="w-full bg-ikram-beige/70 rounded-brand relative" style={{ height: "100%" }}>
                 <div
-                  className="absolute bottom-0 left-0 right-0 bg-rose-500 rounded-xl transition-all"
+                  className="absolute bottom-0 left-0 right-0 bg-ikram-olive rounded-brand transition-all"
                   style={{ height: `${(d.meals_saved / max) * 100}%` }}
                   title={`${d.meals_saved} meals`}
                 />
               </div>
-              <div className="text-xs text-gray-500">{d.date.slice(5)}</div>
+              <div className="text-xs text-ikram-earth">{d.date.slice(5)}</div>
             </div>
           ))}
         </div>

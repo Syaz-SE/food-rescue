@@ -9,11 +9,11 @@ import { api, formatApiError } from "../lib/api";
 
 const endpoint = "/admin/beneficiaries";
 const emptyFilters = { search: "", type: "", status: "", review_status: "" };
-const card = "rounded-2xl border border-gray-100 bg-white p-5 shadow-sm";
-const control = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
-const button = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
-const primary = "rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50";
-const link = "font-medium text-rose-700 underline";
+const card = "ikram-card p-5";
+const control = "ikram-input px-3 py-2 text-sm";
+const button = "ikram-btn-secondary px-4 py-2 text-sm";
+const primary = "ikram-btn-primary px-4 py-2 text-sm";
+const link = "ikram-link underline";
 
 export function AdminBeneficiaries() {
   const { t, lang } = useLang();
@@ -48,7 +48,7 @@ export function AdminBeneficiaries() {
   return (
     <DashboardLayout role="admin">
       <div className="space-y-5">
-        <h1 className="text-3xl font-bold text-gray-900">{t("admin_beneficiaries")}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep">{t("admin_beneficiaries")}</h1>
         <BeneficiaryDailyLimits />
         <div className={card + " grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5"}>
           <label className="space-y-1 text-sm font-medium">
@@ -70,16 +70,16 @@ export function AdminBeneficiaries() {
 
         {!result ? <LoadState failed={failed} onRetry={() => setAttempt((current) => current + 1)} /> :
           result.data.length === 0 ? <p role="status" className="text-gray-600">{t("no_data")}</p> : (
-            <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white">
+            <div className="ikram-table-wrap">
               <table className="w-full text-sm" data-testid="beneficiaries-table">
-                <thead className="bg-gray-50 text-gray-600">
+                <thead className="ikram-table-head text-xs">
                   <tr>{["beneficiary_name", "users_beneficiary_type", "users_phone_number", "users_address", "status", "beneficiary_registered_at", "actions"].map((key) => (
                     <th key={key} scope="col" className="whitespace-nowrap p-3 text-start font-medium">{t(key)}</th>
                   ))}</tr>
                 </thead>
                 <tbody>
                   {result.data.map((user) => (
-                    <tr key={user.id} className="border-t border-gray-100">
+                    <tr key={user.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60">
                       <th scope="row" className="min-w-36 p-3 text-start">{user.name}</th>
                       <td className="p-3"><BeneficiaryType type={user.beneficiary_type} /></td>
                       <td className="whitespace-nowrap p-3"><bdi>{user.phone_number ?? "—"}</bdi></td>
@@ -167,7 +167,7 @@ function BeneficiaryDetails({ id }) {
         <Link className={link} to={endpoint}>{t("admin_beneficiaries")}</Link>
         {!record ? <LoadState failed={failed} onRetry={() => setAttempt((current) => current + 1)} /> : (
           <>
-            <h1 className="break-words text-3xl font-bold text-gray-900" dir="auto">{record.name}</h1>
+            <h1 className="break-words text-2xl sm:text-3xl font-bold font-heading text-ikram-deep" dir="auto">{record.name}</h1>
             <section className={card + " space-y-4"}>
               <BeneficiaryType type={record.beneficiary_type} />
               <DonorStatus registration={record.registration} />
@@ -185,7 +185,7 @@ function BeneficiaryDetails({ id }) {
                   ["beneficiary_reviewed_at", dateOf(record.registration.reviewed_at, lang)],
                   ["users_is_verified", profile?.is_verified == null ? null : t(profile.is_verified ? "users_yes" : "users_no")],
                 ].filter(([, value]) => value != null && value !== "").map(([label, value]) => (
-                  <div key={label}><dt className="text-gray-600">{t(label)}</dt><dd className="break-words text-gray-900" dir="auto">{value}</dd></div>
+                  <div key={label}><dt className="text-ikram-earth">{t(label)}</dt><dd className="break-words text-ikram-deep" dir="auto">{value}</dd></div>
                 ))}
               </dl>
               {record.can_review && (
@@ -196,9 +196,9 @@ function BeneficiaryDetails({ id }) {
               )}
             </section>
             <section className={card + " space-y-3"}>
-              <h2 className="font-semibold text-gray-900">{t("users_priority_level")}</h2>
+              <h2 className="font-bold font-heading text-ikram-deep">{t("users_priority_level")}</h2>
               <form onSubmit={updateNeedLevel} className="flex flex-wrap items-end gap-3">
-                <label className="space-y-1 text-sm font-medium min-w-48">
+                <label className="space-y-1 text-sm font-medium text-ikram-deep min-w-48">
                   <span>{t("users_priority_level")}</span>
                   <select value={needLevel} onChange={(e) => setNeedLevel(e.target.value)} className={control}>
                     <option value="high">{t("users_value_high")}</option>
@@ -212,28 +212,28 @@ function BeneficiaryDetails({ id }) {
             </section>
             <BeneficiaryDailyLimits beneficiary={record} onChange={(data) => setRecord((current) => ({ ...current, daily_limits: data }))} />
             <section className={card + " space-y-4"}>
-              <h2 className="font-semibold text-gray-900">{t("donor_documents")}</h2>
+              <h2 className="font-bold font-heading text-ikram-deep">{t("donor_documents")}</h2>
               {Object.values(record.documents).some(Boolean) ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {Object.entries(record.documents).map(([name, available]) => (
-                    <div key={name} className="min-w-0 space-y-2 rounded-xl border border-gray-200 p-3">
-                      <p className="text-sm font-medium">{t("donor_" + name)}</p>
+                    <div key={name} className="min-w-0 space-y-2 rounded-brand border border-ikram-sage/50 bg-ikram-ivory/60 p-3">
+                      <p className="text-sm font-medium text-ikram-deep">{t("donor_" + name)}</p>
                       {available ? <DonorDocument key={name + record.registration.version} endpoint={url} name={name} version={record.registration.version} />
-                        : <p className="text-sm text-gray-600">{t("donor_not_provided")}</p>}
+                        : <p className="text-sm text-ikram-earth">{t("donor_not_provided")}</p>}
                     </div>
                   ))}
                 </div>
-              ) : <p className="text-sm text-gray-600">{t("donor_not_provided")}</p>}
+              ) : <p className="text-sm text-ikram-earth">{t("donor_not_provided")}</p>}
             </section>
             <section className={card + " space-y-4"}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold text-gray-900">{t("beneficiary_request_history")}</h2>
-                <span className="text-sm text-gray-600">{t("daily_consumed_today")}: <strong>{record.daily_consumed_meals ?? 0}</strong></span>
+                <h2 className="font-bold font-heading text-ikram-deep">{t("beneficiary_request_history")}</h2>
+                <span className="text-sm text-ikram-earth">{t("daily_consumed_today")}: <strong className="text-ikram-deep">{record.daily_consumed_meals ?? 0}</strong></span>
               </div>
               {record.requests_history?.length > 0 ? (
-                <div className="overflow-x-auto rounded-xl border border-gray-100">
+                <div className="ikram-table-wrap overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-gray-50 text-gray-600">
+                    <thead className="ikram-table-head">
                       <tr>
                         <th className="p-3 text-start">{t("benefit_request_id")}</th>
                         <th className="p-3 text-start">{t("title")}</th>
@@ -244,18 +244,18 @@ function BeneficiaryDetails({ id }) {
                     </thead>
                     <tbody>
                       {record.requests_history.map((r) => (
-                        <tr key={r.id} className="border-t border-gray-100">
-                          <td className="p-3 tabular-nums">{r.id}</td>
-                          <td className="p-3">{r.food_title ?? r.food?.title ?? "—"}</td>
-                          <td className="p-3">{r.requested_quantity ?? "—"} {r.unit ? t("donation_unit_" + r.unit) : ""}</td>
-                          <td className="p-3">{t("request_state_" + r.status)}</td>
-                          <td className="p-3">{dateOf(r.created_at, lang)}</td>
+                        <tr key={r.id} className="border-t border-ikram-sage/30 hover:bg-ikram-ivory/60">
+                          <td className="p-3 tabular-nums text-ikram-earth">{r.id}</td>
+                          <td className="p-3 text-ikram-deep">{r.food_title ?? r.food?.title ?? "—"}</td>
+                          <td className="p-3 text-ikram-deep">{r.requested_quantity ?? "—"} {r.unit ? t("donation_unit_" + r.unit) : ""}</td>
+                          <td className="p-3 text-ikram-deep">{t("request_state_" + r.status)}</td>
+                          <td className="p-3 text-ikram-earth">{dateOf(r.created_at, lang)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              ) : <p className="text-sm text-gray-600">{t("no_data")}</p>}
+              ) : <p className="text-sm text-ikram-earth">{t("no_data")}</p>}
             </section>
           </>
         )}
@@ -301,11 +301,11 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
   };
 
   return (
-    <dialog ref={dialog} aria-labelledby="beneficiary-review-title" className="w-[calc(100%-2rem)] max-w-md rounded-2xl p-5 backdrop:bg-black/40"
+    <dialog ref={dialog} aria-labelledby="beneficiary-review-title" className="w-[calc(100%-2rem)] max-w-md rounded-brand-lg bg-ikram-surface border border-ikram-sage/55 p-5 backdrop:bg-ikram-deep/45"
       onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
       <form onSubmit={submit} className="space-y-4">
-        <h2 id="beneficiary-review-title" className="text-lg font-semibold">{t("donor_confirm_" + decision)}</h2>
-        <p dir="auto">{record.name}</p>
+        <h2 id="beneficiary-review-title" className="text-lg font-bold font-heading text-ikram-deep">{t("donor_confirm_" + decision)}</h2>
+        <p className="text-ikram-deep" dir="auto">{record.name}</p>
         {decision === "approve" && (
           <label className="block space-y-1 text-sm font-medium">
             <span>{t("users_priority_level")}</span>
@@ -323,7 +323,7 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
             <textarea required maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} rows={4} className={control} />
           </label>
         )}
-        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+        {error && <p role="alert" className="text-sm text-status-danger">{error}</p>}
         <div className="flex flex-wrap gap-3">
           <button type="submit" className={primary} disabled={saving}>{t("confirm")}</button>
           <button type="button" className={button} disabled={saving} onClick={onClose}>{t("cancel")}</button>
@@ -335,10 +335,10 @@ function ReviewDialog({ decision, record, url, onClose, onChanged }) {
 
 function BeneficiaryType({ type }) {
   const { t } = useLang();
-  const color = ["association", "organization"].includes(type) ? "bg-violet-50 text-violet-800"
-    : type === "individual" ? "bg-sky-50 text-sky-800" : "bg-gray-100 text-gray-700";
+  const color = ["association", "organization"].includes(type) ? "bg-ikram-beige text-ikram-deep border border-ikram-sage/60"
+    : type === "individual" ? "bg-ikram-olive-soft text-ikram-olive border border-ikram-sage/50" : "bg-ikram-beige/60 text-ikram-earth";
   return (
-    <span className={"inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + color}>
+    <span className={"ikram-badge inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + color}>
       {t(type ? "beneficiary_type_" + type : "donor_not_provided")}
     </span>
   );
@@ -346,8 +346,8 @@ function BeneficiaryType({ type }) {
 
 function LoadState({ failed, onRetry }) {
   const { t } = useLang();
-  return failed ? <p role="alert" className="text-rose-700">{t("users_load_error")} <button type="button" className={link} onClick={onRetry}>{t("donor_retry")}</button></p>
-    : <p role="status" className="text-gray-600">{t("users_loading")}</p>;
+  return failed ? <p role="alert" className="text-status-danger">{t("users_load_error")} <button type="button" className={link} onClick={onRetry}>{t("donor_retry")}</button></p>
+    : <p role="status" className="text-ikram-earth">{t("users_loading")}</p>;
 }
 
 function dateOf(value, lang) {

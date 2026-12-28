@@ -4,8 +4,7 @@ import { api, formatApiError } from "../lib/api";
 import { DocumentField } from "./DonorOrganizationForm";
 import { DonorStatus } from "./DonorRegistrationDetails";
 
-const inputClass =
-  "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-200 outline-none";
+const inputClass = "ikram-input px-3 py-2.5 text-sm";
 
 const textFields = [
   { name: "full_name", label: "users_full_name", maxLength: 255 },
@@ -85,7 +84,7 @@ export default function VolunteerRegistrationForm({ application, onSubmitted }) 
 
   return (
     <form
-      className="space-y-5 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6"
+      className="ikram-card space-y-5 p-5 sm:p-6"
       onSubmit={submit}
       aria-busy={saving}
       data-testid="volunteer-registration-form"
@@ -93,7 +92,7 @@ export default function VolunteerRegistrationForm({ application, onSubmitted }) 
       {registration.review_status === "rejected" && <DonorStatus registration={registration} />}
 
       <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
-        <legend className="mb-3 font-medium text-gray-900">{t("volunteer_personal_info")}</legend>
+        <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("volunteer_personal_info")}</legend>
         {textFields.map(({ name, label, optional, multiline, ...attrs }) => {
           const errorId = `volunteer-${name}-error`;
           const props = {
@@ -108,13 +107,13 @@ export default function VolunteerRegistrationForm({ application, onSubmitted }) 
             "aria-describedby": errors[name] ? errorId : undefined,
           };
           return (
-            <label key={name} className="block min-w-0 space-y-1 text-sm font-medium">
+            <label key={name} className="block min-w-0 space-y-1 text-sm font-medium text-ikram-deep">
               <span>
-                {t(label)} {!optional && <span aria-hidden="true" className="text-rose-600">*</span>}
+                {t(label)} {!optional && <span aria-hidden="true" className="text-status-danger">*</span>}
               </span>
               {multiline ? <textarea {...props} rows={2} /> : <input {...props} />}
               {errors[name] && (
-                <span id={errorId} className="block text-rose-700">
+                <span id={errorId} className="block text-status-danger">
                   {formatApiError(errors[name])}
                 </span>
               )}
@@ -122,19 +121,19 @@ export default function VolunteerRegistrationForm({ application, onSubmitted }) 
           );
         })}
 
-        <label className="flex items-center gap-2 text-sm font-medium text-gray-700 sm:col-span-2">
+        <label className="flex items-center gap-2 text-sm font-medium text-ikram-deep sm:col-span-2">
           <input
             type="checkbox"
             checked={hasRefrigeration}
             onChange={(e) => setHasRefrigeration(e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300 text-rose-500 focus:ring-rose-400"
+            className="h-4 w-4 rounded border-ikram-sage"
           />
           <span>{t("users_has_refrigeration")}</span>
         </label>
       </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
-        <legend className="mb-3 font-medium text-gray-900">{t("donor_documents")}</legend>
+        <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("donor_documents")}</legend>
         {documentNames.map((name) => (
           <DocumentField
             key={name}
@@ -151,17 +150,17 @@ export default function VolunteerRegistrationForm({ application, onSubmitted }) 
       </fieldset>
 
       {error && (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-status-danger">
           {error}
         </p>
       )}
       {saving && progress !== null && (
-        <progress value={progress} max={100} aria-label={t("donor_upload_progress")} className="block w-full accent-rose-500" />
+        <progress value={progress} max={100} aria-label={t("donor_upload_progress")} className="block w-full accent-ikram-olive" />
       )}
       <button
         type="submit"
         disabled={saving}
-        className="rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-60"
+        className="ikram-btn-primary px-5 py-2.5 text-sm"
       >
         {t(saving ? "donor_saving" : "donor_submit_registration")}
       </button>

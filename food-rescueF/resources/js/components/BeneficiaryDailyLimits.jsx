@@ -4,7 +4,7 @@ import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 
 const endpoint = "/admin/beneficiary-limits";
-const panel = "space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm";
+const panel = "ikram-card space-y-4 p-5";
 const types = ["individual", "association", "organization"];
 
 export function BeneficiaryDailyLimits({ beneficiary, onChange }) {
@@ -26,13 +26,13 @@ export function BeneficiaryDailyLimits({ beneficiary, onChange }) {
 
   const limits = beneficiary?.daily_limits;
   return <section className={panel} aria-labelledby="beneficiary-daily-limits">
-    <h2 id="beneficiary-daily-limits" className="font-semibold">{t("beneficiary_daily_limits")}</h2>
-    <p className="text-sm text-gray-700">{t(id ? "limit_override_help" : "limit_default_help")}</p>
+    <h2 id="beneficiary-daily-limits" className="font-semibold text-ikram-deep">{t("beneficiary_daily_limits")}</h2>
+    <p className="text-sm text-ikram-earth">{t(id ? "limit_override_help" : "limit_default_help")}</p>
     {id && limits ? <>
       <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-        {["default_limit", "override_limit", "effective_limit"].map((key) => <div key={key}>
-          <dt className="text-gray-600">{t(key)}</dt>
-          <dd className="font-medium">{limits[key] ?? t(key === "override_limit" ? "limit_use_default" : "limit_unconfigured")}</dd>
+        {["default_limit", "override_limit", "effective_limit"].map((key) => <div key={key} className="rounded-brand bg-ikram-ivory p-3">
+          <dt className="text-ikram-earth">{t(key)}</dt>
+          <dd className="font-medium text-ikram-deep">{limits[key] ?? t(key === "override_limit" ? "limit_use_default" : "limit_unconfigured")}</dd>
         </div>)}
       </dl>
       <LimitForm value={limits.override_limit} label={t("override_limit")} url={"/admin/beneficiaries/" + id + "/daily-limit"} onSaved={onChange} />
@@ -68,12 +68,12 @@ function LimitForm({ value, label, url, onSaved }) {
   }
 
   return <form onSubmit={save} className="flex flex-wrap items-end gap-2">
-    <label className="min-w-36 flex-1 space-y-1 text-sm font-medium"><span>{label}</span>
+    <label className="min-w-36 flex-1 space-y-1 text-sm font-medium text-ikram-deep"><span>{label}</span>
       <input type="number" min="0" max="2147483647" step="1" value={amount} disabled={busy}
-        className="w-full rounded-xl border border-gray-200 px-3 py-2" onChange={(e) => setAmount(e.target.value)} />
+        className="ikram-input px-3 py-2 text-sm" onChange={(e) => setAmount(e.target.value)} />
     </label>
-    <button type="submit" className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+    <button type="submit" className="ikram-btn-primary px-4 py-2 text-sm"
       disabled={busy || String(amount) === String(value ?? "")}>{t("save")}</button>
-    {error && <p role="alert" className="w-full text-sm text-rose-700">{error}</p>}
+    {error && <p role="alert" className="w-full text-sm text-status-danger">{error}</p>}
   </form>;
 }

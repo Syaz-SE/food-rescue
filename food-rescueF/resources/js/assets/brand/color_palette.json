@@ -1,0 +1,50 @@
+{
+  "brand": "IKRAM (إكرام)",
+  "tagline": "نحفظ النعمة، ونشارك الخير.",
+  "primary_colors": [
+    {
+      "name": "Olive Green",
+      "hex": "#596B42",
+      "rgb": "89, 107, 66",
+      "cmyk": "17, 0, 38, 58",
+      "role": "Main brand color, primary logo, primary buttons, key accents"
+    },
+    {
+      "name": "Warm Beige",
+      "hex": "#EDE2CC",
+      "rgb": "237, 226, 204",
+      "cmyk": "0, 5, 14, 7",
+      "role": "Secondary backgrounds, warm surfaces, cards"
+    },
+    {
+      "name": "Earth Brown",
+      "hex": "#795548",
+      "rgb": "121, 85, 72",
+      "cmyk": "0, 30, 40, 53",
+      "role": "Secondary typography, subtle accents, supporting details"
+    }
+  ],
+  "supporting_colors": [
+    {
+      "name": "Deep Olive",
+      "hex": "#35432D",
+      "rgb": "53, 67, 45",
+      "cmyk": "21, 0, 33, 74",
+      "role": "High-contrast typography, dark surfaces, primary wordmark"
+    },
+    {
+      "name": "Warm Ivory",
+      "hex": "#F7F4EC",
+      "rgb": "247, 244, 236",
+      "cmyk": "0, 1, 4, 3",
+      "role": "Primary page background, light canvas"
+    },
+    {
+      "name": "Muted Sage Green",
+      "hex": "#A8B18F",
+      "rgb": "168, 177, 143",
+      "cmyk": "5, 0, 19, 31",
+      "role": "Botanical accents, borders, secondary leaf highlights"
+    }
+  ]
+}

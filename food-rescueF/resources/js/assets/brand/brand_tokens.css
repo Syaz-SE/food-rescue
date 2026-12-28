@@ -1,0 +1,25 @@
+/* IKRAM (إكرام) Official Brand Color & Typography Tokens */
+:root {
+  /* Primary Palette */
+  --ikram-olive-green: #596B42;
+  --ikram-warm-beige: #EDE2CC;
+  --ikram-earth-brown: #795548;
+
+  /* Supporting Palette */
+  --ikram-deep-olive: #35432D;
+  --ikram-warm-ivory: #F7F4EC;
+  --ikram-muted-sage: #A8B18F;
+
+  /* Semantic Aliases */
+  --bg-primary: var(--ikram-warm-ivory);
+  --bg-secondary: var(--ikram-warm-beige);
+  --text-primary: var(--ikram-deep-olive);
+  --text-secondary: var(--ikram-earth-brown);
+  --brand-primary: var(--ikram-olive-green);
+  --border-subtle: var(--ikram-muted-sage);
+
+  /* Typography Stack */
+  --font-arabic-primary: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', sans-serif;
+  --font-arabic-ui: 'Tajawal', 'Noto Sans Arabic', sans-serif;
+  --font-arabic-display: 'Noto Kufi Arabic', 'IBM Plex Sans Arabic', sans-serif;
+}

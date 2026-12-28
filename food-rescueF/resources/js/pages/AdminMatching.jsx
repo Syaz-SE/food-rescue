@@ -5,10 +5,10 @@ import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 import { StatusBadge } from "../components/Status";
 
-const card = "rounded-2xl border border-gray-100 bg-white p-5 shadow-sm";
-const field = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
-const primary = "rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50";
-const outline = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
+const card = "ikram-card p-5";
+const field = "ikram-input px-3 py-2 text-sm";
+const primary = "ikram-btn-primary px-4 py-2 text-sm";
+const outline = "ikram-btn-secondary px-4 py-2 text-sm";
 
 export default function AdminMatching() {
   const { lang, t } = useLang();
@@ -162,33 +162,33 @@ export default function AdminMatching() {
           ) : (
             <div className="space-y-3" data-testid="matching-recommendations-list">
               {matching.recommendations.map((rec) => (
-                <div key={rec.id} className="rounded-xl border border-gray-200 p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div key={rec.id} className="rounded-brand border border-ikram-sage/50 bg-ikram-ivory/70 p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-gray-900">#{rec.rank} · {rec.beneficiary_name}</span>
-                      <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+                      <span className="font-bold font-heading text-ikram-deep">#{rec.rank} · {rec.beneficiary_name}</span>
+                      <span className="ikram-badge rounded-full bg-ikram-olive-soft px-2.5 py-0.5 text-xs font-semibold text-ikram-olive border border-ikram-sage/50">
                         {t("matching_score")}: {rec.score}
                       </span>
                       {rec.is_top_candidate && (
-                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                        <span className="ikram-badge rounded-full bg-status-success-bg px-2.5 py-0.5 text-xs font-medium text-status-success">
                           {t("top_candidate")}
                         </span>
                       )}
                       {rec.is_only_candidate && (
-                        <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700">
+                        <span className="ikram-badge rounded-full bg-ikram-beige px-2.5 py-0.5 text-xs font-medium text-ikram-deep">
                           {t("only_candidate")}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-600">
+                    <p className="text-xs text-ikram-earth">
                       {lang === "ar" ? rec.reasons?.summary_ar : rec.reasons?.summary_en}
                     </p>
-                    <div className="text-xs text-gray-500 flex flex-wrap gap-3">
-                      <span>{t("users_priority_level")}: <strong>{t("users_value_" + rec.need_level)}</strong></span>
-                      <span>{t("quantity")}: <strong>{rec.requested_quantity ?? "—"}</strong></span>
-                      <span>{t("request_type")}: <strong>{t(rec.collection_method)}</strong></span>
+                    <div className="text-xs text-ikram-earth flex flex-wrap gap-3">
+                      <span>{t("users_priority_level")}: <strong className="text-ikram-deep">{t("users_value_" + rec.need_level)}</strong></span>
+                      <span>{t("quantity")}: <strong className="text-ikram-deep">{rec.requested_quantity ?? "—"}</strong></span>
+                      <span>{t("request_type")}: <strong className="text-ikram-deep">{t(rec.collection_method)}</strong></span>
                       {rec.suggested_volunteer_name && (
-                        <span>{t("suggested_volunteer")}: <strong>{rec.suggested_volunteer_name}</strong></span>
+                        <span>{t("suggested_volunteer")}: <strong className="text-ikram-deep">{rec.suggested_volunteer_name}</strong></span>
                       )}
                     </div>
                   </div>
@@ -205,26 +205,26 @@ export default function AdminMatching() {
         {/* Conditional Urgent Auto-Approval Settings */}
         <section className={card + " space-y-4"}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-semibold text-gray-900">{t("urgent_settings_title")}</h2>
+            <h2 className="text-xl font-bold font-heading text-ikram-deep">{t("urgent_settings_title")}</h2>
             <button type="button" className={outline} onClick={triggerUrgentRun}>{t("run_urgent_check")}</button>
           </div>
           <form onSubmit={saveUrgentSettings} className="grid gap-4 sm:grid-cols-3 items-end" data-testid="urgent-settings-form">
-            <label className="flex items-center gap-2 text-sm font-medium sm:col-span-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-ikram-deep sm:col-span-3">
               <input
                 type="checkbox"
                 checked={urgentSettings.urgent_auto_approve_enabled}
                 onChange={(e) => setUrgentSettings({ ...urgentSettings, urgent_auto_approve_enabled: e.target.checked })}
-                className="h-4 w-4 rounded border-gray-300 text-rose-500"
+                className="h-4 w-4 rounded border-ikram-sage"
               />
               <span>{t("urgent_auto_approve_enabled")}</span>
             </label>
-            <label className="block space-y-1 text-sm font-medium">
+            <label className="block space-y-1 text-sm font-medium text-ikram-deep">
               <span>{t("urgent_expiry_threshold_hours")}</span>
               <input type="number" min={1} max={72} required className={field}
                 value={urgentSettings.urgent_expiry_threshold_hours}
                 onChange={(e) => setUrgentSettings({ ...urgentSettings, urgent_expiry_threshold_hours: Number(e.target.value) })} />
             </label>
-            <label className="block space-y-1 text-sm font-medium">
+            <label className="block space-y-1 text-sm font-medium text-ikram-deep">
               <span>{t("urgent_admin_wait_minutes")}</span>
               <input type="number" min={5} max={1440} required className={field}
                 value={urgentSettings.urgent_admin_wait_minutes}
@@ -236,30 +236,30 @@ export default function AdminMatching() {
 
         {/* Dual-Confirmation Conflicts */}
         <section className={card + " space-y-4"}>
-          <h2 className="text-xl font-semibold text-gray-900">{t("dual_conflicts_title")}</h2>
+          <h2 className="text-xl font-bold font-heading text-ikram-deep">{t("dual_conflicts_title")}</h2>
           {conflicts.length === 0 ? (
-            <p className="text-sm text-gray-500">{t("no_data")}</p>
+            <p className="text-sm text-ikram-earth">{t("no_data")}</p>
           ) : (
             <div className="space-y-3" data-testid="conflicts-list">
               {conflicts.map((c) => (
-                <div key={c.id} className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+                <div key={c.id} className="rounded-brand border border-amber-300 bg-status-warning-bg p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-semibold text-gray-900">#{c.id} · {c.food_title}</span>
-                      <span className="ms-2 text-xs text-gray-600">({c.beneficiary_name})</span>
+                      <span className="font-semibold text-ikram-deep">#{c.id} · {c.food_title}</span>
+                      <span className="ms-2 text-xs text-ikram-earth">({c.beneficiary_name})</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <StatusBadge status={c.status} />
-                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+                      <span className="ikram-badge rounded-full bg-ikram-beige px-2.5 py-0.5 text-xs font-medium text-status-warning border border-amber-300">
                         {c.conflict_type || c.dual_confirmation_status}
                       </span>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-gray-700">
-                    <div>{t("donor_confirmed")}: <strong>{c.donor_confirmed_at ? t("users_yes") : t("users_no")}</strong></div>
-                    <div>{t("volunteer_pickup_confirmed")}: <strong>{c.volunteer_confirmed_pickup_at ? t("users_yes") : t("users_no")}</strong></div>
-                    <div>{t("volunteer_delivery_confirmed")}: <strong>{c.volunteer_confirmed_delivery_at ? t("users_yes") : t("users_no")}</strong></div>
-                    <div>{t("beneficiary_confirmed")}: <strong>{c.beneficiary_confirmed_at ? t("users_yes") : t("users_no")}</strong></div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-ikram-earth">
+                    <div>{t("donor_confirmed")}: <strong className="text-ikram-deep">{c.donor_confirmed_at ? t("users_yes") : t("users_no")}</strong></div>
+                    <div>{t("volunteer_pickup_confirmed")}: <strong className="text-ikram-deep">{c.volunteer_confirmed_pickup_at ? t("users_yes") : t("users_no")}</strong></div>
+                    <div>{t("volunteer_delivery_confirmed")}: <strong className="text-ikram-deep">{c.volunteer_confirmed_delivery_at ? t("users_yes") : t("users_no")}</strong></div>
+                    <div>{t("beneficiary_confirmed")}: <strong className="text-ikram-deep">{c.beneficiary_confirmed_at ? t("users_yes") : t("users_no")}</strong></div>
                   </div>
                   {c.conflict_status !== "resolved" ? (
                     resolvingId === c.id ? (
@@ -284,7 +284,7 @@ export default function AdminMatching() {
                       </button>
                     )
                   ) : (
-                    <p className="text-xs text-emerald-700">
+                    <p className="text-xs text-status-success">
                       {t("dual_status_resolved")}: {c.conflict_resolution_reason}
                     </p>
                   )}

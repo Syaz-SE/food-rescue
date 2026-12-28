@@ -1,13 +1,14 @@
 import React from "react";
 import { Navigate } from "react-router-dom";
+import { LoadingState } from "./IkramUI";
 import { useAuth } from "../context/AuthContext";
 
 export function Protected({ children, roles, allowOutdatedTerms = false }) {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-pulse text-gray-400">Loading...</div>
+      <div className="min-h-screen bg-ikram-ivory flex items-center justify-center">
+        <LoadingState />
       </div>
     );
   }

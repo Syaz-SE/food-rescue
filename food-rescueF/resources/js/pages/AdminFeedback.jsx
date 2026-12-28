@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Star, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "../components/Layout";
+import { EmptyState, LoadingState } from "../components/IkramUI";
 import { useLang } from "../context/LangContext";
 import { api, formatApiError } from "../lib/api";
 
@@ -82,27 +83,27 @@ export default function AdminFeedback() {
     <DashboardLayout role="admin">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 tracking-tight">{t("admin_feedback")}</h1>
-          <div className="mt-3 inline-flex rounded-xl border border-gray-200 bg-white p-1 gap-1">
+          <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep tracking-tight">{t("admin_feedback")}</h1>
+          <div className="mt-3 inline-flex rounded-brand border border-ikram-sage/55 bg-ikram-surface p-1 gap-1 ikram-nav-font">
             <button
               type="button"
               onClick={() => setTab("feedback")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium ${
-                tab === "feedback" ? "bg-rose-500 text-white" : "text-gray-600 hover:bg-gray-50"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-brand-sm text-xs font-medium transition-colors ${
+                tab === "feedback" ? "bg-ikram-olive text-ikram-ivory" : "text-ikram-earth hover:bg-ikram-beige/60"
               }`}
               data-testid="admin-tab-feedback"
             >
-              <MessageSquare size={14} /> {t("admin_feedback_tab")} ({counts.open})
+              <MessageSquare size={14} strokeWidth={1.75} /> {t("admin_feedback_tab")} ({counts.open})
             </button>
             <button
               type="button"
               onClick={() => setTab("ratings")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium ${
-                tab === "ratings" ? "bg-rose-500 text-white" : "text-gray-600 hover:bg-gray-50"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-brand-sm text-xs font-medium transition-colors ${
+                tab === "ratings" ? "bg-ikram-olive text-ikram-ivory" : "text-ikram-earth hover:bg-ikram-beige/60"
               }`}
               data-testid="admin-tab-ratings"
             >
-              <Star size={14} /> {t("admin_ratings_tab")}
+              <Star size={14} strokeWidth={1.75} /> {t("admin_ratings_tab")}
             </button>
           </div>
         </div>
@@ -113,13 +114,13 @@ export default function AdminFeedback() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("search_placeholder")}
-            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+            className="ikram-input w-auto px-3 py-2 text-sm"
           />
           {tab === "feedback" ? (
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+              className="ikram-input w-auto px-3 py-2 text-sm"
             >
               <option value="">{t("donor_filter_all_statuses")}</option>
               {["open", "reviewed", "resolved"].map((s) => (
@@ -130,7 +131,7 @@ export default function AdminFeedback() {
             <select
               value={minRating}
               onChange={(e) => setMinRating(e.target.value)}
-              className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
+              className="ikram-input w-auto px-3 py-2 text-sm"
             >
               <option value="">{t("donor_filter_all_statuses")}</option>
               {[5, 4, 3, 2, 1].map((n) => (
@@ -142,42 +143,42 @@ export default function AdminFeedback() {
       </div>
 
       {loading ? (
-        <div className="py-16 text-center text-gray-400">...</div>
+        <LoadingState />
       ) : tab === "feedback" ? (
         feedback.length === 0 ? (
-          <div className="py-16 text-center bg-white rounded-2xl border border-dashed border-gray-200 text-gray-400">{t("no_data")}</div>
+          <EmptyState text={t("no_data")} />
         ) : (
           <div className="space-y-4" data-testid="admin-feedback-list">
             {feedback.map((item) => {
               const draft = drafts[item.id] || { status: item.status, admin_response: item.admin_response || "" };
               return (
-                <div key={item.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+                <div key={item.id} className="ikram-card p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="font-semibold text-gray-900">{item.subject}</h3>
-                      <p className="text-xs text-gray-500">
+                      <h3 className="font-bold font-heading text-ikram-deep">{item.subject}</h3>
+                      <p className="text-xs text-ikram-earth">
                         {item.beneficiary_name} {item.beneficiary_phone ? `(${item.beneficiary_phone})` : ""}
                         {item.food_title ? ` · #${item.request_id} ${item.food_title}` : ""}
                         {" · "}
                         {new Date(item.created_at).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
                       </p>
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    <span className={`ikram-badge px-2.5 py-0.5 rounded-full text-xs font-medium ${
                       item.status === "resolved"
-                        ? "bg-emerald-100 text-emerald-800"
+                        ? "bg-status-success-bg text-status-success"
                         : item.status === "reviewed"
-                        ? "bg-blue-100 text-blue-800"
-                        : "bg-amber-100 text-amber-800"
+                        ? "bg-ikram-olive-soft text-ikram-deep"
+                        : "bg-status-warning-bg text-status-warning"
                     }`}>
                       {t("feedback_status_" + item.status)}
                     </span>
                   </div>
-                  <p className="text-sm text-gray-700 whitespace-pre-line">{item.message}</p>
-                  <div className="pt-3 border-t border-gray-100 grid sm:grid-cols-[180px_1fr_auto] gap-2 items-center">
+                  <p className="text-sm text-ikram-deep whitespace-pre-line">{item.message}</p>
+                  <div className="pt-3 border-t border-ikram-sage/35 grid sm:grid-cols-[180px_1fr_auto] gap-2 items-center">
                     <select
                       value={draft.status}
                       onChange={(e) => setDrafts((p) => ({ ...p, [item.id]: { ...draft, status: e.target.value } }))}
-                      className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs"
+                      className="ikram-input px-3 py-2 text-xs"
                     >
                       {["open", "reviewed", "resolved"].map((s) => (
                         <option key={s} value={s}>{t("feedback_status_" + s)}</option>
@@ -187,13 +188,13 @@ export default function AdminFeedback() {
                       value={draft.admin_response}
                       onChange={(e) => setDrafts((p) => ({ ...p, [item.id]: { ...draft, admin_response: e.target.value } }))}
                       placeholder={t("feedback_admin_response")}
-                      className="rounded-xl border border-gray-200 px-3 py-2 text-xs"
+                      className="ikram-input px-3 py-2 text-xs"
                     />
                     <button
                       type="button"
                       disabled={savingId === item.id}
                       onClick={() => updateFeedback(item)}
-                      className="rounded-xl bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 text-xs font-medium disabled:opacity-50"
+                      className="ikram-btn-primary px-4 py-2 text-xs"
                     >
                       {savingId === item.id ? "..." : t("save_response")}
                     </button>
@@ -206,22 +207,22 @@ export default function AdminFeedback() {
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4 max-w-md">
-            <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
-              <div className="text-xs text-gray-500">{t("average_rating")}</div>
-              <div className="text-2xl font-bold text-amber-600 mt-1">{avgRating !== null ? `${avgRating} / 5` : "—"}</div>
+            <div className="ikram-card p-4">
+              <div className="text-xs text-ikram-earth">{t("average_rating")}</div>
+              <div className="text-2xl font-bold font-heading text-ikram-olive mt-1">{avgRating !== null ? `${avgRating} / 5` : "—"}</div>
             </div>
-            <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
-              <div className="text-xs text-gray-500">{t("total_ratings")}</div>
-              <div className="text-2xl font-bold text-gray-900 mt-1">{totalRatings}</div>
+            <div className="ikram-card p-4">
+              <div className="text-xs text-ikram-earth">{t("total_ratings")}</div>
+              <div className="text-2xl font-bold font-heading text-ikram-deep mt-1">{totalRatings}</div>
             </div>
           </div>
 
           {ratings.length === 0 ? (
-            <div className="py-16 text-center bg-white rounded-2xl border border-dashed border-gray-200 text-gray-400">{t("no_data")}</div>
+            <EmptyState text={t("no_data")} />
           ) : (
-            <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto shadow-sm" data-testid="admin-ratings-table">
+            <div className="ikram-table-wrap" data-testid="admin-ratings-table">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 text-gray-500 uppercase text-xs">
+                <thead className="ikram-table-head text-xs">
                   <tr>
                     <th className="p-3 text-start">#</th>
                     <th className="p-3 text-start">{t("title")}</th>
@@ -234,14 +235,14 @@ export default function AdminFeedback() {
                 </thead>
                 <tbody>
                   {ratings.map((r) => (
-                    <tr key={r.id} className="border-t border-gray-100">
+                    <tr key={r.id} className="border-t border-ikram-sage/30">
                       <td className="p-3 tabular-nums">{r.request_id}</td>
-                      <td className="p-3 font-medium text-gray-900">{r.food_title || "—"}</td>
-                      <td className="p-3 text-gray-600">{r.beneficiary_name || "—"}</td>
-                      <td className="p-3 text-gray-600">{r.donor_name || "—"}</td>
-                      <td className="p-3 text-gray-600">{r.volunteer_name || "—"}</td>
-                      <td className="p-3 font-semibold text-amber-600">{r.rating} / 5 ★</td>
-                      <td className="p-3 text-xs text-gray-600">{r.comment || "—"}</td>
+                      <td className="p-3 font-medium text-ikram-deep">{r.food_title || "—"}</td>
+                      <td className="p-3 text-ikram-earth">{r.beneficiary_name || "—"}</td>
+                      <td className="p-3 text-ikram-earth">{r.donor_name || "—"}</td>
+                      <td className="p-3 text-ikram-earth">{r.volunteer_name || "—"}</td>
+                      <td className="p-3 font-semibold text-amber-700">{r.rating} / 5 ★</td>
+                      <td className="p-3 text-xs text-ikram-earth">{r.comment || "—"}</td>
                     </tr>
                   ))}
                 </tbody>

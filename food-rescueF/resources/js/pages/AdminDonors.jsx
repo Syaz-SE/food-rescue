@@ -8,9 +8,9 @@ import { useLang } from "../context/LangContext";
 import { api } from "../lib/api";
 
 const endpoint = "/admin/donors";
-const panel = "space-y-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6";
-const outline = "rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:border-rose-300 disabled:opacity-60";
-const primary = "rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-60";
+const panel = "ikram-card space-y-4 p-4 sm:p-6";
+const outline = "ikram-btn-secondary px-4 py-2 text-sm";
+const primary = "ikram-btn-primary px-4 py-2 text-sm";
 const donorTypes = ["restaurant", "bakery", "food_store", "other"];
 
 export function AdminDonorList() {
@@ -46,7 +46,7 @@ export function AdminDonorList() {
 
   return (
     <DashboardLayout role="admin">
-      <h1 className="mb-5 text-3xl font-bold text-gray-900">{t("admin_donors")}</h1>
+      <h1 className="mb-5 text-2xl sm:text-3xl font-bold font-heading text-ikram-deep">{t("admin_donors")}</h1>
       <div className={panel}>
         <div className="flex flex-wrap items-end gap-4">
           <label className="space-y-1 text-sm font-medium">
@@ -85,17 +85,17 @@ export function AdminDonorList() {
         {result?.data.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-gray-700">
+              <thead className="ikram-table-head text-xs">
                 <tr>
                   {["donor_organization_name", "donor_business_activity", "donor_responsible_person", "donor_responsible_phone", "donor_organization_address", "status", "donor_account_created", "donor_information_updated", "actions"].map((heading) => <th key={heading} scope="col" className="p-3 text-start">{t(heading)}</th>)}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-ikram-sage/30">
                 {result.data.map((donor) => {
                   const action = getActivationAction(donor);
                   return (
-                  <tr key={donor.id}>
-                    <td className="p-3 font-medium"><Link to={`${endpoint}/${donor.id}`} className="text-rose-700 underline">{donor.organization_name || donor.account_name}</Link></td>
+                  <tr key={donor.id} className="hover:bg-ikram-ivory/60">
+                    <td className="p-3 font-medium"><Link to={`${endpoint}/${donor.id}`} className="ikram-link underline">{donor.organization_name || donor.account_name}</Link></td>
                     <td className="p-3">{donor.business_activity ? t(`donor_activity_${donor.business_activity}`) : t("donor_not_provided")}</td>
                     <td className="p-3">{donor.responsible_name ?? t("donor_not_provided")}</td>
                     <td className="p-3 whitespace-nowrap" dir="ltr">{donor.phone ?? t("donor_not_provided")}</td>
@@ -162,11 +162,11 @@ function DonorDetails({ endpointForDonor }) {
   return (
     <DashboardLayout role="admin">
       <div className="space-y-5">
-        <Link to={endpoint} className="text-sm font-medium text-rose-700 underline">{t("admin_donors")}</Link>
+        <Link to={endpoint} className="ikram-link text-sm underline">{t("admin_donors")}</Link>
         {!donor && <LoadingDonors failed={failed} retry={refresh} />}
         {donor && (
           <>
-            <h1 className="break-words text-3xl font-bold text-gray-900">{donor.organization_name || donor.account_name}</h1>
+            <h1 className="break-words text-2xl sm:text-3xl font-bold font-heading text-ikram-deep">{donor.organization_name || donor.account_name}</h1>
             <section className={panel}>
               <h2 className="text-lg font-semibold">{t("donor_account_information")}</h2>
               <DonorStatus registration={donor.registration} />
@@ -183,26 +183,26 @@ function DonorDetails({ endpointForDonor }) {
                   ["donor_account_updated", formatDate(donor.account_updated_at, lang, t)],
                   ["donor_information_updated", formatDate(donor.information_updated_at, lang, t)],
                 ].map(([label, value]) => (
-                  <div key={label}><dt className="text-gray-500">{t(label)}</dt><dd className="break-words" dir="auto">{value ?? t("donor_not_provided")}</dd></div>
+                  <div key={label}><dt className="text-ikram-earth">{t(label)}</dt><dd className="break-words text-ikram-deep" dir="auto">{value ?? t("donor_not_provided")}</dd></div>
                 ))}
               </dl>
               {actions.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="font-medium">{t("donor_admin_actions")}</h3>
+                  <h3 className="font-semibold text-ikram-deep">{t("donor_admin_actions")}</h3>
                   <div className="flex flex-wrap gap-2">
                     {actions.map((operation) => <button key={operation} type="button" className={operation === "approve" || operation === "activate" ? primary : outline} onClick={() => setAction(operation)}>{t(`donor_action_${operation}`)}</button>)}
                   </div>
                 </div>
               )}
               {!getActivationAction(donor) && !donor.is_deleted &&
-                <p className="text-sm text-gray-600">{t("donor_activation_requires_approval")}</p>}
+                <p className="text-sm text-ikram-earth">{t("donor_activation_requires_approval")}</p>}
             </section>
             <section className={panel} aria-label={t("donor_organization_title")}>
-              <h2 className="text-lg font-semibold">{t("donor_organization_title")}</h2>
+              <h2 className="text-lg font-bold font-heading text-ikram-deep">{t("donor_organization_title")}</h2>
               {donor.organization ? (
                 <DonorRegistrationDetails key={donor.registration.version} organization={donor.organization}
                   endpoint={endpointForDonor} version={donor.registration.version} showAccountFields={false} />
-              ) : <p>{t("donor_incomplete_notice")}</p>}
+              ) : <p className="text-ikram-earth">{t("donor_incomplete_notice")}</p>}
             </section>
             <AdminDonorActivity donorUrl={endpointForDonor} statistics={donor.donation_statistics} deliveredByUnit={donor.delivered_by_unit} refresh={attempt} />
           </>
@@ -287,18 +287,18 @@ function ReviewDialog({ action, version, endpointForDonor, donorName, onCancel, 
   };
 
   return (
-    <dialog ref={dialog} aria-labelledby="donor-review-dialog-title" className="w-[min(92vw,32rem)] rounded-2xl p-6 backdrop:bg-black/40" onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}>
+    <dialog ref={dialog} aria-labelledby="donor-review-dialog-title" className="w-[min(92vw,32rem)] rounded-brand-lg bg-ikram-surface border border-ikram-sage/55 p-6 backdrop:bg-ikram-deep/45" onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}>
       <form onSubmit={confirm} className="space-y-4">
-        <h2 id="donor-review-dialog-title" className="text-lg font-semibold">{t(`donor_confirm_${action}`)}</h2>
-        <p className="text-sm font-medium" dir="auto">{donorName}</p>
-        {action === "deactivate" && <p className="text-sm text-gray-700">{t("donor_deactivation_effect")}</p>}
+        <h2 id="donor-review-dialog-title" className="text-lg font-bold font-heading text-ikram-deep">{t(`donor_confirm_${action}`)}</h2>
+        <p className="text-sm font-medium text-ikram-deep" dir="auto">{donorName}</p>
+        {action === "deactivate" && <p className="text-sm text-ikram-earth">{t("donor_deactivation_effect")}</p>}
         {requiresReason && (
           <label className="block space-y-1 text-sm">
-            <span className="font-medium">{t("donor_reason")}</span>
-            <textarea value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} required maxLength={1000} rows={4} className="block w-full rounded-xl border border-gray-200 p-3" />
+            <span className="font-medium text-ikram-deep">{t("donor_reason")}</span>
+            <textarea value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} required maxLength={1000} rows={4} className="ikram-input p-3 text-sm" />
           </label>
         )}
-        {error && <p role="alert" className="text-sm text-rose-700">{t(error)}</p>}
+        {error && <p role="alert" className="text-sm text-status-danger">{t(error)}</p>}
         <div className="flex gap-2">
           <button type="submit" disabled={busy} className={primary}>{t("confirm")}</button>
           <button type="button" disabled={busy} onClick={onCancel} className={outline}>{t("cancel")}</button>
@@ -311,8 +311,8 @@ function ReviewDialog({ action, version, endpointForDonor, donorName, onCancel, 
 function LoadingDonors({ failed, retry }) {
   const { t } = useLang();
   return failed
-    ? <p role="alert" className="text-rose-700">{t("donor_load_failed")} <button type="button" onClick={retry} className="underline">{t("donor_retry")}</button></p>
-    : <p role="status" className="text-gray-600">{t("donor_loading")}</p>;
+    ? <p role="alert" className="text-status-danger">{t("donor_load_failed")} <button type="button" onClick={retry} className="underline">{t("donor_retry")}</button></p>
+    : <p role="status" className="text-ikram-earth">{t("donor_loading")}</p>;
 }
 
 function formatDate(value, language, t) {

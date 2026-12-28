@@ -15,14 +15,14 @@ export function DonorStatus({ registration, feedback = true }) {
   return (
     <div className="space-y-2" data-testid="donor-status" data-review-status={status} data-active={active}>
       <div className="flex flex-wrap gap-2 text-sm">
-        <span className="rounded-full bg-gray-100 px-3 py-1 text-gray-800">
+        <span className="ikram-badge rounded-full bg-ikram-beige px-3 py-1 text-ikram-deep">
           {t("donor_review_status")} · {t(`donor_status_${status}`)}
         </span>
-        <span className={`rounded-full px-3 py-1 ${active ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>
+        <span className={`ikram-badge rounded-full px-3 py-1 ${active ? "bg-status-success-bg text-status-success" : "bg-status-warning-bg text-status-warning"}`}>
           {t("donor_account_status")} · {t(active ? "donor_active" : "donor_inactive")}
         </span>
       </div>
-      {feedback && reason && <p className="whitespace-pre-wrap break-words text-sm text-gray-800"><strong>{t("donor_feedback")} </strong>{reason}</p>}
+      {feedback && reason && <p className="whitespace-pre-wrap break-words text-sm text-ikram-deep"><strong>{t("donor_feedback")} </strong>{reason}</p>}
     </div>
   );
 }
@@ -42,12 +42,12 @@ export function DonorRegistrationDetails({ organization, endpoint, version, show
     <div className="space-y-6">
       {groups.map(([heading, fields]) => (
         <section key={heading}>
-          <h3 className="mb-2 font-semibold text-gray-900">{t(heading)}</h3>
+          <h3 className="mb-2 font-semibold text-ikram-deep">{t(heading)}</h3>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {fields.map((field) => (
               <div className="min-w-0" key={field}>
-                <dt className="text-gray-500">{t(`donor_${field}`)}</dt>
-                <dd className="break-words text-gray-900" dir="auto">
+                <dt className="text-ikram-earth">{t(`donor_${field}`)}</dt>
+                <dd className="break-words text-ikram-deep" dir="auto">
                   {field === "business_activity" && organization[field] ? t(`donor_activity_${organization[field]}`) : (organization[field] ?? t("donor_not_provided"))}
                 </dd>
               </div>
@@ -56,14 +56,14 @@ export function DonorRegistrationDetails({ organization, endpoint, version, show
         </section>
       ))}
       <section>
-        <h3 className="mb-2 font-semibold text-gray-900">{t("donor_documents")}</h3>
+        <h3 className="mb-2 font-semibold text-ikram-deep">{t("donor_documents")}</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           {documentNames.map((name) => (
-            <div key={name} className="min-w-0 space-y-2 rounded-xl border border-gray-200 p-3 text-sm">
-              <p className="font-medium text-gray-900">{t(`donor_${name}`)}</p>
+            <div key={name} className="min-w-0 space-y-2 rounded-brand border border-ikram-sage/50 bg-ikram-ivory/60 p-3 text-sm">
+              <p className="font-medium text-ikram-deep">{t(`donor_${name}`)}</p>
               {organization.documents[name]
                 ? <DonorDocument endpoint={endpoint} name={name} version={version} />
-                : <p className="text-gray-500">{t("donor_not_provided")}</p>}
+                : <p className="text-ikram-earth">{t("donor_not_provided")}</p>}
             </div>
           ))}
         </div>
@@ -115,18 +115,18 @@ export function DonorDocument({ endpoint = donorOrganizationUrl, name, version, 
     <div className="space-y-2" aria-busy={busy}>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {allowPreview && (
-          <button type="button" disabled={busy} aria-label={`${t("donor_preview")} ${label}`} className="text-rose-700 underline" onClick={() => preview ? setPreview(null) : fetchDocument(true)}>
+          <button type="button" disabled={busy} aria-label={`${t("donor_preview")} ${label}`} className="ikram-link underline" onClick={() => preview ? setPreview(null) : fetchDocument(true)}>
             {t(preview ? "donor_close_preview" : "donor_preview")}
           </button>
         )}
-        <button type="button" disabled={busy} aria-label={`${t("donor_download")} ${label}`} className="text-rose-700 underline" onClick={() => fetchDocument(false)}>
+        <button type="button" disabled={busy} aria-label={`${t("donor_download")} ${label}`} className="ikram-link underline" onClick={() => fetchDocument(false)}>
           {t(busy ? "donor_downloading" : "donor_download")}
         </button>
       </div>
       {preview?.extension === "pdf" && (
         <div className="space-y-2">
-          <iframe title={label} src={preview.url} className="h-64 w-full rounded-lg border border-gray-200" />
-          <a href={preview.url} target="_blank" rel="noopener noreferrer" className="text-sm text-rose-700 underline">{t("donor_open_document")}</a>
+          <iframe title={label} src={preview.url} className="h-64 w-full rounded-brand-sm border border-ikram-sage/50" />
+          <a href={preview.url} target="_blank" rel="noopener noreferrer" className="ikram-link text-sm underline">{t("donor_open_document")}</a>
         </div>
       )}
       {preview && preview.extension !== "pdf" && (

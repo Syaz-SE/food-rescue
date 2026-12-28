@@ -57,40 +57,40 @@ function RegistrationApplication({ kind, Form }) {
   return (
     <PublicLayout>
       <div className="mx-auto max-w-4xl space-y-5 px-4 py-10">
-        <h1 className="text-3xl font-bold text-gray-900">{t(kind + "_complete_registration")}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ikram-deep">{t(kind + "_complete_registration")}</h1>
         {application?.credentials ? (
           <Form application={application} onSubmitted={(registration) => setApplication({ data: { registration } })} />
         ) : (
-          <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+          <section className="ikram-card space-y-4 p-5 sm:p-6">
             {application ? (
               <>
                 <DonorStatus registration={status} />
-                <p role="status" className="rounded-xl bg-emerald-50 p-4">
+                <p role="status" className="rounded-brand bg-status-success-bg border border-emerald-200 text-status-success p-4 text-sm">
                   {t(notice)}
                 </p>
               </>
             ) : (
               <form onSubmit={resume} className="max-w-md space-y-4" aria-busy={busy} data-testid="donor-resume-form">
-                <p className="text-sm text-gray-700">{t("donor_resume_notice")}</p>
-                <label className="block space-y-1 text-sm font-medium">
+                <p className="text-sm text-ikram-earth">{t("donor_resume_notice")}</p>
+                <label className="block space-y-1 text-sm font-medium text-ikram-deep">
                   <span>{t("login_identifier")}</span>
                   <input type="text" name="identifier" dir="ltr" required autoComplete="username"
                     value={credentials.identifier} onChange={(event) => setCredentials({ ...credentials, identifier: event.target.value })}
-                    className="block w-full rounded-xl border border-gray-200 px-3 py-2.5" />
+                    className="ikram-input px-3 py-2.5 text-sm" />
                 </label>
-                <label className="block space-y-1 text-sm font-medium">
+                <label className="block space-y-1 text-sm font-medium text-ikram-deep">
                   <span>{t("password")}</span>
                   <input type="password" name="password" required autoComplete="current-password"
                     value={credentials.password} onChange={(event) => setCredentials({ ...credentials, password: event.target.value })}
-                    className="block w-full rounded-xl border border-gray-200 px-3 py-2.5" />
+                    className="ikram-input px-3 py-2.5 text-sm" />
                 </label>
-                {error && <p role="alert" className="text-sm text-rose-700">{t(error)}</p>}
-                <button type="submit" disabled={busy} className="rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60">
+                {error && <p role="alert" className="text-sm text-status-danger">{t(error)}</p>}
+                <button type="submit" disabled={busy} className="ikram-btn-primary px-5 py-2.5 text-sm">
                   {t(busy ? "donor_loading" : kind + "_resume_application")}
                 </button>
               </form>
             )}
-            <Link to="/login" className="inline-block text-sm font-medium text-rose-700 underline">{t("login")}</Link>
+            <Link to="/login" className="ikram-link inline-block text-sm underline">{t("login")}</Link>
           </section>
         )}
       </div>

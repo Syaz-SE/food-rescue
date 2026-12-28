@@ -5,7 +5,7 @@ import { DocumentField } from "./DonorOrganizationForm";
 import { DonorStatus } from "./DonorRegistrationDetails";
 import LocationPicker from "./LocationPicker";
 
-const inputClass = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-200 outline-none";
+const inputClass = "ikram-input px-3 py-2.5 text-sm";
 const individualFields = [
   { name: "full_name", label: "users_full_name", maxLength: 255 },
   { name: "family_members_count", label: "users_family_members_count", type: "number", min: 1, max: 65535 },
@@ -89,11 +89,11 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
   };
 
   return (
-    <form className="space-y-5 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6"
+    <form className="ikram-card space-y-5 p-5 sm:p-6"
       onSubmit={submit} aria-busy={saving} data-testid="beneficiary-registration-form">
       {registration.review_status === "rejected" && <DonorStatus registration={registration} />}
-      <label className="block space-y-1 text-sm font-medium">
-        <span>{t("users_beneficiary_type")} <span aria-hidden="true" className="text-rose-600">*</span></span>
+      <label className="block space-y-1 text-sm font-medium text-ikram-deep">
+        <span>{t("users_beneficiary_type")} <span aria-hidden="true" className="text-status-danger">*</span></span>
         <select name="beneficiary_type" required className={inputClass} value={type} disabled={Boolean(lockedType) || saving}
           onChange={(event) => { setType(event.target.value); setFiles({}); setErrors({}); setError(""); }}>
           <option value="">{t("beneficiary_choose_type")}</option>
@@ -101,13 +101,13 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
           <option value="association">{t("beneficiary_type_association")}</option>
           <option value="organization">{t("beneficiary_type_organization")}</option>
         </select>
-        {errors.beneficiary_type && <span className="text-rose-700">{formatApiError(errors.beneficiary_type)}</span>}
+        {errors.beneficiary_type && <span className="text-status-danger">{formatApiError(errors.beneficiary_type)}</span>}
       </label>
 
       {type && (
         <React.Fragment key={type}>
           <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
-            <legend className="mb-3 font-medium text-gray-900">{t(association ? "beneficiary_organization_info" : "beneficiary_personal_info")}</legend>
+            <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t(association ? "beneficiary_organization_info" : "beneficiary_personal_info")}</legend>
             {[...(association ? organizationFields : individualFields), ...fields].map((field) => {
               const { name, label, optional, multiline, ...attrs } = field;
               const errorId = "beneficiary-" + name + "-error";
@@ -116,10 +116,10 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
                 "aria-invalid": Boolean(errors[name]), "aria-describedby": errors[name] ? errorId : undefined,
               };
               return (
-                <label key={name} className="block min-w-0 space-y-1 text-sm font-medium">
-                  <span>{t(label)} {!optional && <span aria-hidden="true" className="text-rose-600">*</span>}</span>
+                <label key={name} className="block min-w-0 space-y-1 text-sm font-medium text-ikram-deep">
+                  <span>{t(label)} {!optional && <span aria-hidden="true" className="text-status-danger">*</span>}</span>
                   {multiline ? <textarea {...props} rows={2} /> : <input {...props} />}
-                  {errors[name] && <span id={errorId} className="block text-rose-700">{formatApiError(errors[name])}</span>}
+                  {errors[name] && <span id={errorId} className="block text-status-danger">{formatApiError(errors[name])}</span>}
                 </label>
               );
             })}
@@ -131,14 +131,14 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
                 disabled={saving}
               />
               {(errors.latitude || errors.longitude) && (
-                <span className="mt-1 block text-xs text-rose-700">
+                <span className="mt-1 block text-xs text-status-danger">
                   {formatApiError(errors.latitude ?? errors.longitude)}
                 </span>
               )}
             </div>
           </fieldset>
           <fieldset className="grid gap-4 sm:grid-cols-2" disabled={saving}>
-            <legend className="mb-3 font-medium text-gray-900">{t("donor_documents")}</legend>
+            <legend className="mb-3 font-semibold font-heading text-ikram-deep">{t("donor_documents")}</legend>
             {documentNames.map((name) => (
               <DocumentField key={name} name={name} identity={!["registration_document", "official_letter"].includes(name)}
                 optional={name === "official_letter"} file={files[name]}
@@ -148,11 +148,11 @@ export default function BeneficiaryRegistrationForm({ application, onSubmitted }
           </fieldset>
         </React.Fragment>
       )}
-      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-status-danger">{error}</p>}
       {saving && progress !== null && (
-        <progress value={progress} max={100} aria-label={t("donor_upload_progress")} className="block w-full accent-rose-500" />
+        <progress value={progress} max={100} aria-label={t("donor_upload_progress")} className="block w-full accent-ikram-olive" />
       )}
-      <button type="submit" disabled={saving} className="rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-60">
+      <button type="submit" disabled={saving} className="ikram-btn-primary px-5 py-2.5 text-sm">
         {t(saving ? "donor_saving" : "donor_submit_registration")}
       </button>
     </form>
