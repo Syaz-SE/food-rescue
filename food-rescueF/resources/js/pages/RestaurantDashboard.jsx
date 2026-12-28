@@ -90,6 +90,27 @@ function RestaurantOperations({ tab, onAccessDenied }) {
   const [catalog, setCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
+<<<<<<< Updated upstream
+=======
+  const [otpInputs, setOtpInputs] = useState({});
+  const [verifyingOtpId, setVerifyingOtpId] = useState(null);
+  const [donorPickupOtps, setDonorPickupOtps] = useState({});
+
+  const revealDonorPickupOtp = async (requestId) => {
+    try {
+      const { data } = await api.get(`/requests/${requestId}/donor-pickup-otp`);
+      setDonorPickupOtps((prev) => ({ ...prev, [requestId]: data }));
+    } catch (error) {
+      handleError(error);
+    }
+  };
+
+  // Filters for listings & requests
+  const [foodFilters, setFoodFilters] = useState({ q: "", category_id: "", status: "", expiration: "" });
+  const [reqFilters, setReqFilters] = useState({ q: "", status: "", type: "", food_id: "", food_title: "" });
+
+  const cleanParams = (obj) => Object.fromEntries(Object.entries(obj).filter(([k, v]) => k !== "food_title" && v !== ""));
+>>>>>>> Stashed changes
 
   const handleError = (error) => {
     if (error.response?.data?.code === "DONOR_INACTIVE") onAccessDenied();
@@ -279,11 +300,154 @@ function RestaurantOperations({ tab, onAccessDenied }) {
           {reqs.length === 0 ? (
             <EmptyState text={t("no_data")} />
           ) : (
+<<<<<<< Updated upstream
             <div className="space-y-3" data-testid="requests-inbox">
               {reqs.map((r) => (
                 <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-center gap-5 flex-wrap" data-testid={`inbox-${r.id}`}>
                   <div className="w-14 h-14 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                     <Package size={20} />
+=======
+            <div className="space-y-4" data-testid="requests-inbox">
+              {reqs.map((r) => {
+                const reqQty = r.reserved_quantity != null ? Number(r.reserved_quantity) : (r.requested_quantity != null ? Number(r.requested_quantity) : null);
+                const recQty = r.received_quantity != null ? Number(r.received_quantity) : 0;
+                const showTrack = ["accepted", "in_progress", "completed"].includes(r.status);
+
+                return (
+                  <div key={r.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4" data-testid={`inbox-${r.id}`}>
+                    <div className="flex items-start gap-4 flex-wrap">
+                      <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                        {r.type === "delivery" ? <Truck size={20} /> : <Package size={20} />}
+                      </div>
+                      <div className="flex-1 min-w-[220px]">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-gray-900">#{r.id} · {r.food_title}</span>
+                          <StatusBadge status={r.status} />
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-medium">{t(r.type)}</span>
+                          {r.handover_verified_at && (
+                            <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <ShieldCheck size={12} /> {t("handover_otp_verified")}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-gray-600">
+                          {reqQty != null && (
+                            <span>
+                              {t("donation_reserved_quantity")}: <strong className="text-gray-900">{formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                            </span>
+                          )}
+                          {reqQty != null && (
+                            <>
+                              <span>·</span>
+                              <span>
+                                {t("donor_receipt_progress")}: <strong className="text-emerald-700">{formatNum(recQty)} / {formatNum(reqQty)} {unitLabel(r.unit)}</strong>
+                              </span>
+                            </>
+                          )}
+                          {r.expected_collection_time && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock size={12} className="text-gray-400" />
+                                {t("expected_collection_time")}:{" "}
+                                <strong className="text-gray-900">
+                                  {new Date(r.expected_collection_time).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { dateStyle: "short", timeStyle: "short" })}
+                                </strong>
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {r.type === "delivery" && (
+                          <div className="mt-1.5 text-xs text-gray-600">
+                            {r.volunteer_name ? (
+                              <span>{t("volunteer")}: <strong className="text-gray-900">{r.volunteer_name}</strong></span>
+                            ) : (
+                              <span className="text-amber-700 font-medium">{t("donor_awaiting_volunteer")}</span>
+                            )}
+                          </div>
+                        )}
+
+                        {r.rejection_reason && (
+                          <p className="text-xs text-rose-700 mt-1.5">{t("rejection_reason")}: {r.rejection_reason}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {r.status === "pending" && (
+                          <>
+                            <button onClick={() => decide(r.id, "accept")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium" data-testid={`accept-${r.id}`}>
+                              <Check size={16} /> {t("accept")}
+                            </button>
+                            <button onClick={() => decide(r.id, "reject")} className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-gray-200 hover:border-rose-300 text-gray-700 hover:text-rose-600 text-sm font-medium" data-testid={`reject-${r.id}`}>
+                              <X size={16} /> {t("reject")}
+                            </button>
+                          </>
+                        )}
+                        {["accepted", "in_progress"].includes(r.status) && !["picked_up", "in_delivery", "delivered"].includes(r.delivery_status) && !r.handover_verified_at && (
+                          <button type="button" className="text-sm text-rose-700 underline" onClick={() => decide(r.id, "donor-cancel")}>{t("benefit_cancel")}</button>
+                        )}
+                      </div>
+                    </div>
+
+                    {r.can_view_pickup_otp && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2" data-testid={`donor-pickup-otp-box-${r.id}`}>
+                        {donorPickupOtps[r.id] ? (
+                          <div>
+                            <span className="text-xs font-medium text-amber-900">{t("donor_pickup_otp_label")}: </span>
+                            <code className="text-lg font-bold tracking-widest bg-white px-2.5 py-0.5 rounded-lg border border-amber-300" data-testid={`donor-pickup-otp-code-${r.id}`}>
+                              {donorPickupOtps[r.id].code}
+                            </code>
+                            <span className="block text-xs text-amber-800 mt-1">{t("donor_pickup_otp_show_volunteer")}</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => revealDonorPickupOtp(r.id)}
+                            className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-3 py-1.5 text-xs font-medium text-amber-900"
+                            data-testid={`donor-show-pickup-otp-${r.id}`}
+                          >
+                            {t("show_donor_pickup_otp")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {r.can_verify_handover_otp && (
+                      <form onSubmit={(e) => verifyHandoverOtp(e, r.id)} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-wrap items-center gap-3" data-testid={`handover-otp-form-${r.id}`}>
+                        <span className="text-xs font-medium text-emerald-900">
+                          {r.type === "delivery" ? t("confirm_handover_to_volunteer_otp") : t("confirm_handover_to_beneficiary_otp")}
+                        </span>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          placeholder="000000"
+                          value={otpInputs[r.id] || ""}
+                          onChange={(e) => setOtpInputs((prev) => ({ ...prev, [r.id]: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                          className="w-32 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-mono tracking-widest text-center"
+                          data-testid={`handover-otp-input-${r.id}`}
+                        />
+                        <button
+                          type="submit"
+                          disabled={verifyingOtpId === r.id}
+                          className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                          data-testid={`handover-otp-submit-${r.id}`}
+                        >
+                          {t("verify_handover_otp")}
+                        </button>
+                      </form>
+                    )}
+
+                    {showTrack && (
+                      <div className="pt-4 border-t border-gray-100 space-y-3" data-testid={`delivery-track-${r.id}`}>
+                        <FourStageTracker stage={r.tracking_stage} collectionMethod={r.type} />
+                      </div>
+                    )}
+>>>>>>> Stashed changes
                   </div>
                   <div className="flex-1 min-w-[200px]">
                     <div className="flex items-center gap-2 flex-wrap">

@@ -72,6 +72,7 @@ class FoodAllocations
         $original = (float) $food->original_quantity;
         $remaining = round($original - $reserved - $received, 3);
         abort_if(min($reserved, $received, $remaining) < 0, 409, 'The quantities have changed. Refresh and try again.');
+        abort_if(abs(round($remaining + $reserved + $received, 3) - round($original, 3)) > 0.002, 409, 'Donation quantity ledger balance check failed.');
         $food->forceFill([
             'reserved_quantity' => $reserved,
             'received_quantity' => $received,

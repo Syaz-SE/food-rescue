@@ -53,7 +53,10 @@ class MonitorDonationExpiration extends Command
                         DB::table('donation_expiration_events')->insert($key + ['created_at' => $at]);
                         $food->load(['restaurant' => fn ($user) => $user->withTrashed(), 'donorOrganization']);
                         foreach ($admins as $admin) {
-                            $admin->notify(new DonationExpirationNotification($food, $condition));
+                            $admin->notify(new DonationExpirationNotification($food, $condition, 'admin'));
+                        }
+                        if ($food->restaurant && !$food->restaurant->is_deleted && !$food->restaurant->trashed()) {
+                            $food->restaurant->notify(new DonationExpirationNotification($food, $condition, 'restaurant'));
                         }
                     }, 3);
                 }

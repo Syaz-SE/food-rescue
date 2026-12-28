@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Beneficiary;
 use App\Models\FoodRequest;
+use App\Support\DonationQuantity;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +29,51 @@ class BeneficiaryLimits
         ];
     }
 
+<<<<<<< Updated upstream
+=======
+    public function summary(int $userId, ?Beneficiary $profile, ?Carbon $at = null): array
+    {
+        $at ??= now();
+        $info = $this->describe($profile);
+        $consumed = $this->consumedToday($userId, $at);
+        $effective = $info['effective_limit'];
+        $remaining = $effective === null ? null : max(0, (int) floor($effective - $consumed));
+        $nextReset = $at->copy()->utc()->startOfDay()->addDay();
+
+        return $info + [
+            'consumed_today' => $consumed,
+            'consumed_meal_equivalents_today' => $this->consumedMealEquivalentsToday($userId, $at),
+            'remaining_today' => $remaining,
+            'unit' => 'meal',
+            'resets_at' => $nextReset->toIso8601String(),
+        ];
+    }
+
+    public function consumedMealEquivalentsToday(int $userId, ?Carbon $at = null): float
+    {
+        $start = ($at ?? now())->copy()->utc()->startOfDay();
+        $rows = FoodRequest::query()
+            ->where('beneficiary_id', $userId)
+            ->where('created_at', '>=', $start)
+            ->where('created_at', '<', $start->copy()->addDay())
+            ->get(['status', 'unit', 'requested_quantity', 'received_quantity']);
+
+        $total = 0.0;
+        foreach ($rows as $row) {
+            $qty = in_array($row->status, ['pending', 'accepted', 'in_progress'], true)
+                ? ($row->requested_quantity !== null ? (float) $row->requested_quantity : 0.0)
+                : ($row->received_quantity !== null ? (float) $row->received_quantity : 0.0);
+            if ($qty <= 0) {
+                continue;
+            }
+            $eq = DonationQuantity::mealEquivalent($qty, $row->unit);
+            $total += $eq ?? $qty;
+        }
+
+        return round($total, 3);
+    }
+
+>>>>>>> Stashed changes
     public function check(int $userId, ?Beneficiary $profile, int $meals, Carbon $at): void
     {
         $type = $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL;

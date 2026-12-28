@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Route;
 // Public
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/password/request-otp', [AuthController::class, 'requestPasswordResetOtp'])->middleware('throttle:5,1,password-reset-request');
+Route::post('/auth/password/reset', [AuthController::class, 'resetPasswordWithOtp'])->middleware('throttle:10,1,password-reset-verify');
 Route::middleware('throttle:20,1')->prefix('donor/registration')->group(function () {
     Route::post('/access', [DonorOrganizationController::class, 'applicantDetails']);
     Route::post('/', [DonorOrganizationController::class, 'submitApplication']);
@@ -47,6 +49,13 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+<<<<<<< Updated upstream
+=======
+    Route::post('/requests/{id}/report-conflict', [RequestController::class, 'reportConflict'])->whereNumber('id');
+    Route::get('/requests/{id}/history', [RequestController::class, 'history'])->whereNumber('id');
+    Route::get('/requests/{id}/handover-otp', [RequestController::class, 'handoverOtp'])
+        ->whereNumber('id')->middleware(['terms.accepted', 'throttle:30,1,handover-otp-view']);
+>>>>>>> Stashed changes
 
     // Private organization details in the donor's personal account.
     Route::middleware('role:restaurant')->prefix('donor/organization')->group(function () {
@@ -68,6 +77,14 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/requests/restaurant', [RequestController::class, 'forRestaurant']);
         Route::patch('/requests/{id}/accept', [RequestController::class, 'accept']);
         Route::patch('/requests/{id}/reject', [RequestController::class, 'reject']);
+<<<<<<< Updated upstream
+=======
+        Route::patch('/requests/{id}/donor-confirm-handoff', [RequestController::class, 'donorConfirmHandoff'])->whereNumber('id');
+        Route::get('/requests/{id}/donor-pickup-otp', [RequestController::class, 'donorPickupOtp'])
+            ->whereNumber('id')->middleware('throttle:30,1,donor-pickup-otp-view');
+        Route::post('/requests/{id}/confirm-handover-otp', [RequestController::class, 'confirmHandoverOtp'])
+            ->whereNumber('id')->middleware('throttle:10,1,handover-otp-verify');
+>>>>>>> Stashed changes
         Route::patch('/requests/{id}/donor-cancel', [RequestController::class, 'cancel'])->whereNumber('id');
     });
 
@@ -85,6 +102,13 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/deliveries/mine', [DeliveryController::class, 'mine']);
         Route::post('/deliveries/{requestId}/accept', [DeliveryController::class, 'accept']);
         Route::patch('/deliveries/{deliveryId}/status', [DeliveryController::class, 'updateStatus']);
+<<<<<<< Updated upstream
+=======
+        Route::post('/deliveries/{deliveryId}/confirm-pickup-otp', [DeliveryController::class, 'confirmPickupOtp'])
+            ->whereNumber('deliveryId')->middleware('throttle:10,1,pickup-otp-verify');
+        Route::post('/deliveries/{deliveryId}/confirm-delivery-otp', [DeliveryController::class, 'confirmDeliveryOtp'])
+            ->whereNumber('deliveryId')->middleware('throttle:10,1,delivery-otp-verify');
+>>>>>>> Stashed changes
     });
 
     // Admin
@@ -118,6 +142,23 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
         Route::get('/foods/{id}', [AdminFoodMonitoringController::class, 'food'])->whereNumber('id');
         Route::get('/requests/monitor', [AdminFoodMonitoringController::class, 'requests']);
         Route::get('/requests/{id}', [AdminFoodMonitoringController::class, 'benefit'])->whereNumber('id');
+<<<<<<< Updated upstream
+=======
+        Route::patch('/requests/{id}/accept', [AdminMatchingController::class, 'acceptRequest'])->whereNumber('id');
+        Route::patch('/requests/{id}/reject', [AdminMatchingController::class, 'rejectRequest'])->whereNumber('id');
+        Route::get('/matching/foods/{foodId}', [AdminMatchingController::class, 'forFood'])->whereNumber('foodId');
+        Route::get('/matching/requests/{requestId}', [AdminMatchingController::class, 'forRequest'])->whereNumber('requestId');
+        Route::post('/matching/{recommendationId}/accept', [AdminMatchingController::class, 'acceptRecommendation'])->whereNumber('recommendationId');
+        Route::post('/matching/{recommendationId}/reject', [AdminMatchingController::class, 'rejectRecommendation'])->whereNumber('recommendationId');
+        Route::post('/matching/process-urgent', [AdminMatchingController::class, 'runUrgentAutoApproval']);
+        Route::post('/matching/process-reminders', [AdminMatchingController::class, 'runNormalRequestReminders']);
+        Route::post('/deliveries/process-timeouts', [AdminMatchingController::class, 'runVolunteerTimeouts']);
+        Route::post('/conflicts/process-timeouts', [AdminMatchingController::class, 'runConflictTimeouts']);
+        Route::get('/settings/urgent-matching', [AdminMatchingController::class, 'getUrgentSettings']);
+        Route::put('/settings/urgent-matching', [AdminMatchingController::class, 'updateUrgentSettings']);
+        Route::get('/conflicts', [AdminMatchingController::class, 'conflicts']);
+        Route::post('/requests/{id}/resolve-conflict', [AdminMatchingController::class, 'resolveConflict'])->whereNumber('id');
+>>>>>>> Stashed changes
         Route::get('/deliveries', [AdminController::class, 'deliveries']);
         Route::get('/analytics', [AdminController::class, 'analytics']);
         Route::get('/terms/outdated-users', [TermsController::class, 'outdatedUsers']);

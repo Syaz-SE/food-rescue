@@ -7,8 +7,11 @@ use Illuminate\Notifications\Notification;
 
 class DonationExpirationNotification extends Notification
 {
-    public function __construct(private readonly Food $food, private readonly string $condition)
-    {
+    public function __construct(
+        private readonly Food $food,
+        private readonly string $condition,
+        private readonly string $recipientRole = 'admin',
+    ) {
     }
 
     public function via(object $notifiable): array
@@ -37,7 +40,7 @@ class DonationExpirationNotification extends Notification
             'unit' => $food->unit,
             'message_en' => "{$en} #{$food->id} · {$food->title} · {$donor} · {$expiry}",
             'message_ar' => "{$ar} #{$food->id} · {$food->title} · {$donor} · {$expiry}",
-            'action_url' => '/admin/foods?food='.$food->id,
+            'action_url' => $this->recipientRole === 'restaurant' ? '/restaurant/listings' : '/admin/foods?food='.$food->id,
         ];
     }
 }

@@ -117,6 +117,26 @@ export default function AdminFoodMonitoring({ donations }) {
                 <h3 className="font-medium">{t("expiration_history")}</h3>
                 {detail.expiration_changes.map((change) => <p key={change.id}>{date(change.previous_expiry)} → {date(change.new_expiry)} · {date(change.created_at)}</p>)}
               </div>}
+              {!donations && detail.status_history?.length > 0 && (
+                <div className="space-y-2 border-t border-gray-100 pt-3 text-sm" data-testid="request-audit-history">
+                  <h3 className="font-medium text-gray-900">{t("request_audit_history")}</h3>
+                  <ul className="space-y-1.5">
+                    {detail.status_history.map((item) => (
+                      <li key={item.id} className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-700 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-gray-900">{item.event_type}</span>
+                          <span className="mx-1.5 text-gray-400">·</span>
+                          <span>{item.from_status ? `${item.from_status} → ` : ""}{item.to_status}</span>
+                          <span className="mx-1.5 text-gray-400">·</span>
+                          <span className="text-gray-600">{item.actor_name || item.actor_role}</span>
+                          {item.notes && <p className="text-gray-500 mt-0.5">{item.notes}</p>}
+                        </div>
+                        <span className="text-gray-400 tabular-nums">{date(item.created_at)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>}
         </section>
       )}

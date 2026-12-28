@@ -208,6 +208,7 @@ class AdminUserController extends Controller
             ],
             'volunteer' => [
                 'vehicle_type' => ['nullable', 'string', 'max:64'],
+                'vehicle_capacity' => ['nullable', 'integer', 'min:1', 'max:10000'],
                 'has_refrigeration' => ['nullable', 'boolean'],
                 'license_number' => ['nullable', 'string', 'max:64'],
                 'phone_number' => ['nullable', 'string', 'max:50'],

@@ -18,6 +18,12 @@ class FoodResource extends JsonResource
             'remaining_quantity' => $this->remaining_quantity,
             'reserved_quantity' => $this->reserved_quantity,
             'received_quantity' => $this->received_quantity,
+<<<<<<< Updated upstream
+=======
+            'delivered_quantity' => $this->received_quantity,
+            'meal_equivalent' => $mealEquivalent,
+            'quantity_ledger' => $this->resource->quantityLedger(),
+>>>>>>> Stashed changes
             'unit' => $this->unit,
             'category_id' => $this->category_id,
             'category' => $this->whenLoaded('category', fn () => $this->category?->only(['category_id', 'category_name', 'category_name_ar'])),
@@ -28,6 +34,7 @@ class FoodResource extends JsonResource
             'location' => $this->location,
             'image_url' => $this->image_url,
             'status' => $this->resource->currentStatus($at),
+            'unified_status' => $this->resource->unifiedStatus($at),
             'expiration_condition' => $this->resource->expirationCondition($at),
             'seconds_until_expiry' => $this->expiry_datetime === null ? null : $this->expiry_datetime->getTimestamp() - $at->getTimestamp(),
             'restaurant_id' => $this->user_id,

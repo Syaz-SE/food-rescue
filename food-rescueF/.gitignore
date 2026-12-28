@@ -5,8 +5,14 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/logs/*.log
+/storage/framework/cache/data/*
+/storage/framework/sessions/*
+/storage/framework/views/*.php
 /storage/app/private/donor-documents/
 /storage/app/private/beneficiary-documents/
+/storage/app/private/volunteer-documents/
+/bootstrap/cache/*.php
 /.phpunit.cache
 /Homestead.json
 /Homestead.yaml

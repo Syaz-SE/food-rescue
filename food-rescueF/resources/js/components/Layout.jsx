@@ -275,6 +275,7 @@ export function DashboardLayout({ children, role, donorOperations = false }) {
       ? [
           { to: "/volunteer", end: true, icon: <Truck size={18} />, label: t("available_deliveries"), key: "avail" },
           { to: "/volunteer/mine", icon: <Package size={18} />, label: t("deliveries"), key: "mine" },
+          { to: "/volunteer/history", icon: <Activity size={18} />, label: t("delivery_history"), key: "history" },
           termsItem,
         ]
       : [
