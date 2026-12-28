@@ -8,7 +8,9 @@ use App\Models\FoodRequest;
 use App\Models\MatchingRecommendation;
 use App\Models\PlatformSetting;
 use App\Models\User;
+use App\Notifications\AdminOperationalAlertNotification;
 use App\Notifications\RequestDecisionNotification;
+use App\Notifications\RequestStatusNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -174,7 +176,7 @@ class MatchingService
 
     public function acceptRecommendation(int $recommendationId, ?User $admin, bool $autoApproved = false): array
     {
-        return DB::transaction(function () use ($recommendationId, $admin, $autoApproved) {
+        $result = DB::transaction(function () use ($recommendationId, $admin, $autoApproved) {
             $rec = MatchingRecommendation::lockForUpdate()->findOrFail($recommendationId);
             abort_unless($rec->status === 'suggested', 409, 'This recommendation has already been decided.');
             $food = Food::lockForUpdate()->findOrFail($rec->food_id);
@@ -194,28 +196,69 @@ class MatchingService
                 'decided_at' => now(),
             ]);
 
-            if ($benefit->beneficiary) {
-                $benefit->beneficiary->notify(new RequestDecisionNotification(
-                    $benefit->fresh('food'),
-                    $autoApproved ? 'auto_approved' : 'accepted'
-                ));
-            }
-
-            $freshRequest = $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
-            if ($freshRequest->type === 'pickup') {
-                app(HandoverOtpService::class)->issueForRequest($freshRequest);
-            }
-
             return [
                 'recommendation' => $rec->fresh(['beneficiary.beneficiary', 'request', 'suggestedVolunteer.volunteer']),
-                'request' => $freshRequest,
+                'request' => $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']),
             ];
         });
+
+        $freshRequest = $result['request'];
+        $decision = $autoApproved ? 'auto_approved' : 'accepted';
+        $dispatcher = app(NotificationDispatcher::class);
+
+        $dispatcher->send(
+            $freshRequest->beneficiary,
+            new RequestDecisionNotification($freshRequest, $decision),
+            dedupeKey: "request_decision:{$freshRequest->id}:{$decision}",
+            eventType: "request_{$decision}",
+            subjectType: 'food_request',
+            subjectId: $freshRequest->id,
+        );
+
+        // 6.3 #1 Notify donor when a beneficiary request is approved/auto-approved for their donation.
+        $dispatcher->send(
+            $freshRequest->food?->restaurant,
+            new RequestStatusNotification($freshRequest, 'donor_request_approved', 'restaurant', extra: ['auto_approved' => $autoApproved]),
+            dedupeKey: "donor_request_approved:{$freshRequest->id}",
+            eventType: 'donor_request_approved',
+            subjectType: 'food_request',
+            subjectId: $freshRequest->id,
+        );
+
+        // 6.6 C Notify all administrators whenever a request is automatically approved.
+        if ($autoApproved) {
+            $config = PlatformSetting::urgentMatchingConfig();
+            $dispatcher->sendToAdmins(
+                new AdminOperationalAlertNotification('urgent_request_auto_approved', [
+                    'request_id' => $freshRequest->id,
+                    'food_id' => $freshRequest->food_id,
+                    'food_title' => $freshRequest->food?->title,
+                    'beneficiary_id' => $freshRequest->beneficiary_id,
+                    'beneficiary_name' => $freshRequest->beneficiary?->beneficiary?->org_name ?? $freshRequest->beneficiary?->full_name,
+                    'trigger_rule' => sprintf(
+                        'expiry <= %dh & wait >= %dm',
+                        $config['urgent_expiry_threshold_hours'],
+                        $config['urgent_admin_wait_minutes']
+                    ),
+                    'approved_at' => optional($freshRequest->approved_at)->toIso8601String() ?? now()->toIso8601String(),
+                ]),
+                dedupeKey: "admin_auto_approved:{$freshRequest->id}",
+                eventType: 'urgent_request_auto_approved',
+                subjectType: 'food_request',
+                subjectId: $freshRequest->id,
+            );
+        }
+
+        if ($freshRequest->type === 'pickup') {
+            app(HandoverOtpService::class)->issueForRequest($freshRequest);
+        }
+
+        return $result;
     }
 
     public function rejectRecommendation(int $recommendationId, string $reason, User $admin): array
     {
-        $rejected = DB::transaction(function () use ($recommendationId, $reason, $admin) {
+        [$rejected, $rejectedBenefit] = DB::transaction(function () use ($recommendationId, $reason, $admin) {
             $rec = MatchingRecommendation::lockForUpdate()->findOrFail($recommendationId);
             abort_unless($rec->status === 'suggested', 409, 'This recommendation has already been decided.');
             $benefit = FoodRequest::with(['food', 'beneficiary'])->lockForUpdate()->findOrFail($rec->request_id);
@@ -227,18 +270,28 @@ class MatchingService
                 'decided_at' => now(),
             ]);
 
+            $rejectedBenefit = null;
             if ($benefit->status === 'pending') {
                 $benefit->update([
                     'status' => 'rejected',
                     'rejection_reason' => $reason,
                 ]);
-                if ($benefit->beneficiary) {
-                    $benefit->beneficiary->notify(new RequestDecisionNotification($benefit->fresh('food'), 'rejected', $reason));
-                }
+                $rejectedBenefit = $benefit->fresh(['food', 'beneficiary']);
             }
 
-            return $rec->fresh();
+            return [$rec->fresh(), $rejectedBenefit];
         });
+
+        if ($rejectedBenefit && $rejectedBenefit->beneficiary) {
+            app(NotificationDispatcher::class)->send(
+                $rejectedBenefit->beneficiary,
+                new RequestDecisionNotification($rejectedBenefit, 'rejected', $reason),
+                dedupeKey: "request_decision:{$rejectedBenefit->id}:rejected",
+                eventType: 'request_rejected',
+                subjectType: 'food_request',
+                subjectId: $rejectedBenefit->id,
+            );
+        }
 
         // Automatically compute the next eligible candidate for this donation (Req 5.6).
         $food = Food::findOrFail($rejected->food_id);

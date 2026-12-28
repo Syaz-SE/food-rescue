@@ -10,6 +10,7 @@ use App\Models\Volunteer;
 use App\Notifications\AccountStatusNotification;
 use App\Services\BeneficiaryLimits;
 use App\Services\DonorOrganizationService;
+use App\Services\NotificationDispatcher;
 use App\Support\PhoneNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -161,7 +162,7 @@ class AdminUserController extends Controller
         $active = (bool) $data['active'];
         $reason = $data['reason'] ?? null;
 
-        $user = DB::transaction(function () use ($id, $active, $reason) {
+        [$user, $changed] = DB::transaction(function () use ($id, $active, $reason) {
             $user = User::lockForUpdate()->findOrFail($id);
             abort_if($user->isAdmin(), 403, 'Administrator account status is protected.');
             abort_if($user->role === 'restaurant', 409, 'Use the donor approval and activation workflow.');
@@ -169,14 +170,23 @@ class AdminUserController extends Controller
                 409, 'Account status changes require a completed registration and any required approval.');
             abort_if($user->role === 'volunteer' && $user->volunteer?->blocksAccess(),
                 409, 'Account status changes require volunteer registration approval.');
+            $changed = false;
             if ($user->is_deleted === $active) {
                 $user->update(['is_deleted' => !$active]);
                 $user->tokens()->delete();
-                $user->notify(new AccountStatusNotification($active ? 'reactivated' : 'suspended', $reason));
+                $changed = true;
             }
 
-            return $user;
+            return [$user->fresh(), $changed];
         });
+
+        if ($changed) {
+            app(NotificationDispatcher::class)->send(
+                $user,
+                new AccountStatusNotification($active, $reason),
+                allowInactive: true,
+            );
+        }
 
         return $this->privateJson($this->summary($user));
     }

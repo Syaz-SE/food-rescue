@@ -10,6 +10,7 @@ use App\Models\FoodCategory;
 use App\Models\User;
 use App\Notifications\DonorStatusNotification;
 use App\Services\DonorOrganizationService;
+use App\Services\NotificationDispatcher;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -214,7 +215,7 @@ class AdminDonorController extends Controller
 
     private function transition(int $id, int $version, Closure $apply)
     {
-        $registration = DB::transaction(function () use ($id, $version, $apply) {
+        [$donor, $event, $reason, $registration] = DB::transaction(function () use ($id, $version, $apply) {
             $donor = User::where('role', 'restaurant')->whereKey($id)->lockForUpdate()->firstOrFail();
             abort_if($donor->is_deleted, 409, 'This donor account is disabled.');
             $organization = $donor->donorOrganization()->firstOrFail();
@@ -225,10 +226,15 @@ class AdminDonorController extends Controller
             $organization->save();
             $donor->touch();
             $donor->tokens()->delete();
-            $donor->notify(new DonorStatusNotification($event));
 
-            return DonorOrganization::registration($organization);
+            return [$donor->fresh(), $event, $organization->status_reason, DonorOrganization::registration($organization)];
         });
+
+        app(NotificationDispatcher::class)->send(
+            $donor,
+            new DonorStatusNotification($event, $reason),
+            allowInactive: true,
+        );
 
         return $this->privateJson(['registration' => $registration]);
     }

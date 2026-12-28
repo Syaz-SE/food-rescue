@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Globe,
@@ -20,86 +20,18 @@ import {
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
 import { BrandFooter } from "./IkramUI";
+import NotificationBell from "./NotificationBell";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
-import { api } from "../lib/api";
 
 export function Topbar({ onToggleMobileNav, mobileNavOpen = false, showMobileMenuBtn = false }) {
   const { user, logout } = useAuth();
   const { lang, toggle, t } = useLang();
   const navigate = useNavigate();
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const notificationRequest = useRef(null);
-  const userId = user?.id;
-  const isAdmin = user?.role === "admin";
-
-  const loadNotifications = () => {
-    if (!userId) return;
-    notificationRequest.current?.abort();
-    const request = new AbortController();
-    notificationRequest.current = request;
-    api
-      .get("/notifications", { signal: request.signal })
-      .then(({ data }) => {
-        if (request.signal.aborted) return;
-        setNotifications(data.notifications || []);
-        setUnreadCount(data.unread_count || 0);
-      })
-      .catch(() => {});
-  };
-
-  useEffect(() => {
-    if (!userId) {
-      setNotifications([]);
-      setUnreadCount(0);
-      return;
-    }
-    loadNotifications();
-    const timer = isAdmin
-      ? window.setInterval(() => {
-          if (!document.hidden) loadNotifications();
-        }, 30000)
-      : null;
-    return () => {
-      notificationRequest.current?.abort();
-      if (timer !== null) window.clearInterval(timer);
-    };
-  }, [userId, isAdmin]);
 
   const handleLogout = async () => {
-    notificationRequest.current?.abort();
     await logout();
     navigate("/");
-  };
-
-  const openNotification = async (n) => {
-    if (!n.read_at) {
-      try {
-        await api.patch(`/notifications/${n.id}/read`);
-        notificationRequest.current?.abort();
-        setNotifications((prev) =>
-          prev.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x))
-        );
-        setUnreadCount((c) => Math.max(0, c - 1));
-      } catch {}
-    }
-    setNotifOpen(false);
-    if (n.data?.action_url) {
-      navigate(n.data.action_url);
-    }
-  };
-
-  const markAllRead = async () => {
-    try {
-      await api.post("/notifications/read-all");
-      notificationRequest.current?.abort();
-      setNotifications((prev) =>
-        prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() }))
-      );
-      setUnreadCount(0);
-    } catch {}
   };
 
   return (
@@ -177,88 +109,7 @@ export function Topbar({ onToggleMobileNav, mobileNavOpen = false, showMobileMen
 
           {user ? (
             <>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !notifOpen;
-                    setNotifOpen(next);
-                    if (next) loadNotifications();
-                  }}
-                  className="relative inline-flex items-center justify-center p-2 rounded-brand text-ikram-deep hover:text-ikram-olive hover:bg-ikram-beige/60 transition-colors"
-                  data-testid="nav-notifications"
-                  aria-label={t("notifications")}
-                >
-                  <Bell size={18} strokeWidth={1.75} />
-                  {unreadCount > 0 && (
-                    <span
-                      className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-ikram-olive text-ikram-ivory text-[10px] font-bold flex items-center justify-center"
-                      data-testid="notifications-badge"
-                    >
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
-                {notifOpen && (
-                  <div
-                    className="absolute end-0 mt-2 w-80 bg-ikram-surface rounded-brand-lg border border-ikram-sage/60 shadow-brand-lg p-3 z-50"
-                    data-testid="notifications-dropdown"
-                  >
-                    <div className="flex items-center justify-between px-2 pb-2 border-b border-ikram-sage/35">
-                      <span className="text-sm font-semibold text-ikram-deep font-heading">
-                        {t("notifications")}
-                      </span>
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={markAllRead}
-                          className="text-xs text-ikram-olive hover:underline font-medium"
-                          data-testid="notifications-mark-all"
-                        >
-                          {t("mark_all_read")}
-                        </button>
-                      )}
-                    </div>
-                    <div className="max-h-72 overflow-y-auto divide-y divide-ikram-sage/25">
-                      {notifications.length === 0 ? (
-                        <p className="text-xs text-ikram-earth text-center py-6">
-                          {t("no_notifications")}
-                        </p>
-                      ) : (
-                        notifications.map((n) => (
-                          <button
-                            type="button"
-                            key={n.id}
-                            onClick={() => openNotification(n)}
-                            className={`w-full text-start px-2.5 py-2.5 rounded-brand-sm hover:bg-ikram-beige/45 transition-colors ${
-                              !n.read_at ? "bg-ikram-olive-soft" : ""
-                            }`}
-                            data-testid={`notification-${n.id}`}
-                          >
-                            <p className="text-xs text-ikram-deep leading-relaxed">
-                              {lang === "ar"
-                                ? n.data?.message_ar
-                                : n.data?.message_en || n.data?.message_ar}
-                            </p>
-                            {n.data?.food_id && n.data?.status && (
-                              <p className="mt-1 text-xs text-ikram-earth">
-                                {t("food_state_" + n.data.status)} · {t("donation_remaining_quantity")}{" "}
-                                {n.data.remaining_quantity ?? "—"}
-                                {n.data.unit && " " + t("donation_unit_" + n.data.unit)}
-                              </p>
-                            )}
-                            <span className="text-[11px] text-ikram-earth/75 mt-1 block">
-                              {new Date(n.created_at).toLocaleDateString(
-                                lang === "ar" ? "ar-EG" : "en-US"
-                              )}
-                            </span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <NotificationBell />
 
               <Link
                 to="/account"
@@ -376,6 +227,12 @@ export function DashboardLayout({ children, role, donorOperations = false }) {
   const { user } = useAuth();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  const notificationsItem = {
+    to: "/notifications",
+    icon: <Bell size={18} strokeWidth={1.75} />,
+    label: t("notifications"),
+    key: "notifications",
+  };
   const termsItem = {
     to: "/terms",
     icon: <FileText size={18} strokeWidth={1.75} />,
@@ -396,6 +253,7 @@ export function DashboardLayout({ children, role, donorOperations = false }) {
           { to: "/admin/deliveries", icon: <Truck size={18} strokeWidth={1.75} />, label: t("admin_deliveries"), key: "d" },
           { to: "/admin/analytics", icon: <Activity size={18} strokeWidth={1.75} />, label: t("admin_analytics"), key: "a" },
           { to: "/admin/feedback", icon: <MessageSquare size={18} strokeWidth={1.75} />, label: t("admin_feedback"), key: "fb" },
+          notificationsItem,
           termsItem,
         ]
       : role === "restaurant"
@@ -408,17 +266,20 @@ export function DashboardLayout({ children, role, donorOperations = false }) {
                 { to: "/restaurant/requests", icon: <Inbox size={18} strokeWidth={1.75} />, label: t("requests_inbox"), key: "requests" },
               ]
             : []),
+          notificationsItem,
           termsItem,
         ]
       : role === "volunteer"
       ? [
           { to: "/volunteer", end: true, icon: <Truck size={18} strokeWidth={1.75} />, label: t("available_deliveries"), key: "avail" },
           { to: "/volunteer/mine", icon: <Package size={18} strokeWidth={1.75} />, label: t("deliveries"), key: "mine" },
+          notificationsItem,
           termsItem,
         ]
       : [
           { to: "/browse", end: true, icon: <Search size={18} strokeWidth={1.75} />, label: t("browse"), key: "browse" },
           { to: "/my-requests", icon: <Inbox size={18} strokeWidth={1.75} />, label: t("my_requests"), key: "mine" },
+          notificationsItem,
           termsItem,
         ];
 

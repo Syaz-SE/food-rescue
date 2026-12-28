@@ -105,7 +105,7 @@ class VolunteerRegistrationService
 
     public function review(int $id, int $version, bool $approve, ?string $reason, User $admin): Volunteer
     {
-        return DB::transaction(function () use ($id, $version, $approve, $reason, $admin) {
+        [$user, $profile] = DB::transaction(function () use ($id, $version, $approve, $reason, $admin) {
             $user = User::where('role', 'volunteer')->lockForUpdate()->findOrFail($id);
             abort_if($user->is_deleted, 409, 'This account is suspended.');
             $profile = $user->volunteer()->firstOrFail();
@@ -129,10 +129,17 @@ class VolunteerRegistrationService
             ])->save();
 
             $user->tokens()->delete();
-            $user->notify(new VolunteerReviewNotification($approve, $approve ? null : $reason));
 
-            return $profile;
+            return [$user->fresh(), $profile];
         });
+
+        app(NotificationDispatcher::class)->send(
+            $user,
+            new VolunteerReviewNotification($approve, $approve ? null : $reason),
+            allowInactive: true,
+        );
+
+        return $profile;
     }
 
     public function documents(Volunteer $profile): array

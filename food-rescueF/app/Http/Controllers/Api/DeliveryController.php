@@ -9,9 +9,13 @@ use App\Models\Delivery;
 use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\User;
+use App\Notifications\AdminOperationalAlertNotification;
 use App\Notifications\DeliveryAssignedNotification;
+use App\Notifications\DeliveryStageNotification;
+use App\Notifications\RequestStatusNotification;
 use App\Services\FoodAllocations;
 use App\Services\HandoverOtpService;
+use App\Services\NotificationDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -82,9 +86,39 @@ class DeliveryController extends Controller
             return $delivery;
         }, 3);
 
-        $otpService->issueForRequest($delivery->request->fresh());
+        $delivery->load(self::RELATIONS);
+        $req = $delivery->request;
+        $dispatcher = app(NotificationDispatcher::class);
+        $dispatcher->send(
+            $req?->food?->restaurant,
+            new RequestStatusNotification($req, 'donor_volunteer_assigned', 'restaurant', extra: [
+                'delivery_id' => $delivery->id,
+                'volunteer_name' => $delivery->volunteer?->full_name,
+            ]),
+            dedupeKey: "delivery_assigned:{$delivery->id}:restaurant",
+            eventType: 'donor_volunteer_assigned',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
+        $dispatcher->send(
+            $req?->beneficiary,
+            new DeliveryStageNotification($req, 'volunteer_accepted', 'beneficiary', $delivery),
+            dedupeKey: "delivery_accepted:{$delivery->id}:beneficiary",
+            eventType: 'delivery_volunteer_accepted',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
+        $dispatcher->sendToAdmins(
+            new DeliveryAssignedNotification($delivery, 'accepted'),
+            dedupeKey: "delivery_accepted:{$delivery->id}:admin",
+            eventType: 'delivery_accepted',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
 
-        return new DeliveryResource($delivery->load(self::RELATIONS));
+        $otpService->issueForRequest($req->fresh());
+
+        return new DeliveryResource($delivery);
     }
 
     public function acceptAssignment(Request $request, int $deliveryId, HandoverOtpService $otpService)
@@ -104,15 +138,39 @@ class DeliveryController extends Controller
             ]);
             $benefit->update(['status' => 'in_progress']);
 
-            User::where('role', 'admin')->where('is_deleted', false)
-                ->each(fn (User $admin) => $admin->notify(new DeliveryAssignedNotification($delivery->fresh('request.food'), 'accepted')));
-
             return $delivery;
         }, 3);
 
-        $otpService->issueForRequest($delivery->request->fresh());
+        $delivery->load(self::RELATIONS);
+        $req = $delivery->request;
+        $dispatcher = app(NotificationDispatcher::class);
+        $dispatcher->sendToAdmins(
+            new DeliveryAssignedNotification($delivery, 'accepted'),
+            dedupeKey: "delivery_accepted:{$delivery->id}:admin",
+            eventType: 'delivery_accepted',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
+        $dispatcher->send(
+            $req?->food?->restaurant,
+            new DeliveryStageNotification($req, 'volunteer_accepted', 'restaurant', $delivery),
+            dedupeKey: "delivery_accepted:{$delivery->id}:restaurant",
+            eventType: 'delivery_volunteer_accepted',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
+        $dispatcher->send(
+            $req?->beneficiary,
+            new DeliveryStageNotification($req, 'volunteer_accepted', 'beneficiary', $delivery),
+            dedupeKey: "delivery_accepted:{$delivery->id}:beneficiary",
+            eventType: 'delivery_volunteer_accepted',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
 
-        return new DeliveryResource($delivery->load(self::RELATIONS));
+        $otpService->issueForRequest($req->fresh());
+
+        return new DeliveryResource($delivery);
     }
 
     public function declineAssignment(Request $request, int $deliveryId)
@@ -137,13 +195,19 @@ class DeliveryController extends Controller
             }
             $benefit->handoverOtps()->whereNull('verified_at')->delete();
 
-            User::where('role', 'admin')->where('is_deleted', false)
-                ->each(fn (User $admin) => $admin->notify(new DeliveryAssignedNotification($delivery->fresh('request.food'), 'declined', $data['reason'])));
-
             return $delivery;
         }, 3);
 
-        return new DeliveryResource($delivery->load(self::RELATIONS));
+        $delivery->load(self::RELATIONS);
+        app(NotificationDispatcher::class)->sendToAdmins(
+            new DeliveryAssignedNotification($delivery, 'declined', $data['reason']),
+            dedupeKey: "delivery_declined:{$delivery->id}:admin",
+            eventType: 'delivery_declined',
+            subjectType: 'delivery',
+            subjectId: $delivery->id,
+        );
+
+        return new DeliveryResource($delivery);
     }
 
     public function updateStatus(Request $request, int $deliveryId, FoodAllocations $allocations, HandoverOtpService $otpService)
@@ -155,7 +219,9 @@ class DeliveryController extends Controller
             'await_beneficiary_confirmation' => ['sometimes', 'boolean'],
         ]);
         $initial = Delivery::with('request')->findOrFail($deliveryId);
-        $delivery = DB::transaction(function () use ($request, $initial, $data, $allocations) {
+        $statusChanged = false;
+        $awaitedBeneficiary = false;
+        $delivery = DB::transaction(function () use ($request, $initial, $data, $allocations, &$statusChanged, &$awaitedBeneficiary) {
             $food = Food::lockForUpdate()->findOrFail($initial->request->food_id);
             $benefit = FoodRequest::lockForUpdate()->findOrFail($initial->request_id);
             $delivery = Delivery::lockForUpdate()->findOrFail($initial->id);
@@ -181,12 +247,14 @@ class DeliveryController extends Controller
                 }
                 $benefit->update($updates);
                 $delivery->update(['status' => 'picked_up', 'picked_up_at' => now()]);
+                $statusChanged = true;
 
                 return $delivery;
             }
 
             if ($next === 'in_delivery') {
                 $delivery->update(['status' => 'in_delivery']);
+                $statusChanged = true;
 
                 return $delivery;
             }
@@ -196,6 +264,8 @@ class DeliveryController extends Controller
             if ($request->boolean('await_beneficiary_confirmation')) {
                 $benefit->update(['conflict_status' => 'open']);
                 $delivery->update(['status' => 'delivered', 'delivered_at' => now()]);
+                $statusChanged = true;
+                $awaitedBeneficiary = true;
 
                 return $delivery;
             }
@@ -205,15 +275,90 @@ class DeliveryController extends Controller
                 return $delivery;
             }
             $delivery->update(['status' => 'delivered', 'delivered_at' => now()]);
+            $statusChanged = true;
 
             return $delivery;
         }, 3);
 
-        if (in_array($delivery->status, ['picked_up', 'in_delivery'], true)) {
-            $otpService->issueDeliveryReceiptOtp($delivery->request->fresh());
+        $delivery->load(self::RELATIONS);
+        $req = $delivery->request;
+        $dispatcher = app(NotificationDispatcher::class);
+
+        if ($statusChanged && $req) {
+            if ($delivery->status === 'picked_up') {
+                foreach ([
+                    ['user' => $req->food?->restaurant, 'role' => 'restaurant'],
+                    ['user' => $req->beneficiary, 'role' => 'beneficiary'],
+                    ['user' => $delivery->volunteer, 'role' => 'volunteer'],
+                ] as $target) {
+                    $dispatcher->send(
+                        $target['user'],
+                        new DeliveryStageNotification($req, 'picked_up', $target['role'], $delivery),
+                        dedupeKey: "delivery_stage:{$req->id}:picked_up:{$target['role']}",
+                        eventType: 'delivery_picked_up',
+                        subjectType: 'food_request',
+                        subjectId: $req->id,
+                    );
+                }
+            } elseif ($delivery->status === 'in_delivery') {
+                foreach ([
+                    ['user' => $req->beneficiary, 'role' => 'beneficiary'],
+                    ['user' => $req->food?->restaurant, 'role' => 'restaurant'],
+                ] as $target) {
+                    $dispatcher->send(
+                        $target['user'],
+                        new DeliveryStageNotification($req, 'in_delivery', $target['role'], $delivery),
+                        dedupeKey: "delivery_stage:{$req->id}:in_delivery:{$target['role']}",
+                        eventType: 'delivery_in_progress',
+                        subjectType: 'food_request',
+                        subjectId: $req->id,
+                    );
+                }
+            } elseif ($delivery->status === 'delivered' && $awaitedBeneficiary) {
+                $dispatcher->send(
+                    $req->beneficiary,
+                    new DeliveryStageNotification($req, 'delivery_ready', 'beneficiary', $delivery),
+                    dedupeKey: "delivery_stage:{$req->id}:delivery_ready:beneficiary",
+                    eventType: 'delivery_ready',
+                    subjectType: 'food_request',
+                    subjectId: $req->id,
+                );
+                $dispatcher->sendToAdmins(
+                    new AdminOperationalAlertNotification('dual_confirmation_conflict', [
+                        'request_id' => $req->id,
+                        'food_id' => $req->food_id,
+                        'food_title' => $req->food?->title,
+                        'conflict_type' => 'volunteer_without_beneficiary',
+                        'reported_by_role' => 'volunteer',
+                    ]),
+                    dedupeKey: "conflict_open:{$req->id}:volunteer_without_beneficiary",
+                    eventType: 'dual_confirmation_conflict',
+                    subjectType: 'food_request',
+                    subjectId: $req->id,
+                );
+            } elseif ($delivery->status === 'delivered' && $req->status === 'completed') {
+                foreach ([
+                    ['user' => $req->food?->restaurant, 'role' => 'restaurant'],
+                    ['user' => $req->beneficiary, 'role' => 'beneficiary'],
+                    ['user' => $delivery->volunteer, 'role' => 'volunteer'],
+                ] as $target) {
+                    $dispatcher->send(
+                        $target['user'],
+                        new DeliveryStageNotification($req, 'completed', $target['role'], $delivery),
+                        dedupeKey: "delivery_stage:{$req->id}:completed:{$target['role']}",
+                        eventType: 'delivery_completed',
+                        subjectType: 'food_request',
+                        subjectId: $req->id,
+                    );
+                }
+            }
         }
 
-        return new DeliveryResource($delivery->load(self::RELATIONS));
+        if (in_array($delivery->status, ['picked_up', 'in_delivery'], true)) {
+            $otpService->issueDeliveryReceiptOtp($req->fresh());
+        }
+
+        return new DeliveryResource($delivery);
     }
 
     /**

@@ -7,6 +7,8 @@ use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\HandoverOtp;
 use App\Models\User;
+use App\Notifications\AdminOperationalAlertNotification;
+use App\Notifications\DeliveryStageNotification;
 use App\Notifications\HandoverOtpNotification;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +24,7 @@ class HandoverOtpService
      */
     public function issueForRequest(FoodRequest $benefit): ?HandoverOtp
     {
-        $benefit->loadMissing(['food', 'beneficiary', 'delivery.volunteer']);
+        $benefit->loadMissing(['food.restaurant', 'beneficiary', 'delivery.volunteer']);
 
         if (!in_array($benefit->status, FoodRequest::RESERVED, true) || $benefit->handover_verified_at !== null) {
             return null;
@@ -83,7 +85,24 @@ class HandoverOtpService
             ]);
         }, 3);
 
-        $recipientUser?->notify(new HandoverOtpNotification($benefit, $recipientRole, 'donor_handover'));
+        $dispatcher = app(NotificationDispatcher::class);
+        $dispatcher->send(
+            $recipientUser,
+            new HandoverOtpNotification($benefit, $recipientRole, 'donor_handover', $otp->expires_at),
+            dedupeKey: "otp_issued:{$benefit->id}:donor_handover:{$otp->id}:{$recipientRole}",
+            eventType: 'handover_otp_issued',
+            subjectType: 'food_request',
+            subjectId: $benefit->id,
+        );
+        // Requirement 6.3 #3: Notify the donor that the handover OTP verification is active and ready.
+        $dispatcher->send(
+            $benefit->food?->restaurant,
+            new HandoverOtpNotification($benefit, 'restaurant', 'donor_handover', $otp->expires_at),
+            dedupeKey: "otp_issued:{$benefit->id}:donor_handover:{$otp->id}:restaurant",
+            eventType: 'donor_handover_otp_ready',
+            subjectType: 'food_request',
+            subjectId: $benefit->id,
+        );
 
         return $otp;
     }
@@ -146,7 +165,14 @@ class HandoverOtpService
             ]);
         }, 3);
 
-        $benefit->beneficiary?->notify(new HandoverOtpNotification($benefit, 'beneficiary', 'beneficiary_delivery'));
+        app(NotificationDispatcher::class)->send(
+            $benefit->beneficiary,
+            new HandoverOtpNotification($benefit, 'beneficiary', 'beneficiary_delivery', $otp->expires_at),
+            dedupeKey: "otp_issued:{$benefit->id}:beneficiary_delivery:{$otp->id}:beneficiary",
+            eventType: 'delivery_receipt_otp_issued',
+            subjectType: 'food_request',
+            subjectId: $benefit->id,
+        );
 
         return $otp;
     }
@@ -217,7 +243,8 @@ class HandoverOtpService
     {
         $foodId = FoodRequest::findOrFail($requestId)->food_id;
         $error = null;
-        $updated = DB::transaction(function () use ($foodId, $requestId, $code, $donor, $allocations, &$error) {
+        $failedOtpAlert = null;
+        $updated = DB::transaction(function () use ($foodId, $requestId, $code, $donor, $allocations, &$error, &$failedOtpAlert) {
             // Always lock foods before requests to match canonical lock order across all endpoints.
             $food = Food::lockForUpdate()->findOrFail($foodId);
             $benefit = FoodRequest::with(['food', 'delivery'])->lockForUpdate()->findOrFail($requestId);
@@ -254,6 +281,18 @@ class HandoverOtpService
             }
             if (!Hash::check($code, $otp->code_hash)) {
                 $otp->increment('attempts');
+                $attempts = (int) $otp->fresh()->attempts;
+                if ($attempts >= (int) config('notifications.otp_failure_alert_threshold', 3)) {
+                    $failedOtpAlert = [
+                        'otp_id' => $otp->id,
+                        'request_id' => $benefit->id,
+                        'food_id' => $food->id,
+                        'food_title' => $food->title,
+                        'stage' => 'donor_handover',
+                        'attempts' => $attempts,
+                        'actor_role' => 'restaurant',
+                    ];
+                }
                 $error = ['otp' => ['The handover OTP code is incorrect.']];
                 return null;
             }
@@ -297,8 +336,66 @@ class HandoverOtpService
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
         }, 3);
 
-        if ($updated && $updated->type === 'delivery') {
-            $this->issueDeliveryReceiptOtp($updated);
+        $dispatcher = app(NotificationDispatcher::class);
+        if ($failedOtpAlert !== null) {
+            $threshold = (int) config('notifications.otp_failure_alert_threshold', 3);
+            $alertBucket = $failedOtpAlert['attempts'] >= 5 ? 'lockout' : "threshold_{$threshold}";
+            $dispatcher->sendToAdmins(
+                new AdminOperationalAlertNotification('otp_verification_failures', $failedOtpAlert),
+                dedupeKey: "otp_failures:{$failedOtpAlert['otp_id']}:{$alertBucket}",
+                eventType: 'otp_verification_failures',
+                subjectType: 'food_request',
+                subjectId: $failedOtpAlert['request_id'],
+            );
+        }
+
+        if ($updated) {
+            if ($updated->type === 'delivery') {
+                // Notify donor, beneficiary, and volunteer that food pickup from donor succeeded.
+                $dispatcher->send(
+                    $updated->food?->restaurant,
+                    new DeliveryStageNotification($updated, 'picked_up', 'restaurant', $updated->delivery),
+                    dedupeKey: "delivery_stage:{$updated->id}:picked_up:restaurant",
+                    eventType: 'delivery_picked_up',
+                    subjectType: 'food_request',
+                    subjectId: $updated->id,
+                );
+                $dispatcher->send(
+                    $updated->beneficiary,
+                    new DeliveryStageNotification($updated, 'picked_up', 'beneficiary', $updated->delivery),
+                    dedupeKey: "delivery_stage:{$updated->id}:picked_up:beneficiary",
+                    eventType: 'delivery_picked_up',
+                    subjectType: 'food_request',
+                    subjectId: $updated->id,
+                );
+                $dispatcher->send(
+                    $updated->delivery?->volunteer,
+                    new DeliveryStageNotification($updated, 'picked_up', 'volunteer', $updated->delivery),
+                    dedupeKey: "delivery_stage:{$updated->id}:picked_up:volunteer",
+                    eventType: 'delivery_picked_up',
+                    subjectType: 'food_request',
+                    subjectId: $updated->id,
+                );
+                $this->issueDeliveryReceiptOtp($updated);
+            } else {
+                // Self-pickup: notify donor and beneficiary ONLY (no volunteer notifications).
+                $dispatcher->send(
+                    $updated->food?->restaurant,
+                    new DeliveryStageNotification($updated, 'self_pickup_completed', 'restaurant'),
+                    dedupeKey: "delivery_stage:{$updated->id}:completed:restaurant",
+                    eventType: 'self_pickup_completed',
+                    subjectType: 'food_request',
+                    subjectId: $updated->id,
+                );
+                $dispatcher->send(
+                    $updated->beneficiary,
+                    new DeliveryStageNotification($updated, 'self_pickup_completed', 'beneficiary'),
+                    dedupeKey: "delivery_stage:{$updated->id}:completed:beneficiary",
+                    eventType: 'self_pickup_completed',
+                    subjectType: 'food_request',
+                    subjectId: $updated->id,
+                );
+            }
         }
 
         return ['request' => $updated, 'errors' => $error];
@@ -312,8 +409,9 @@ class HandoverOtpService
     {
         $initial = Delivery::with('request')->findOrFail($deliveryId);
         $error = null;
+        $failedOtpAlert = null;
 
-        $updated = DB::transaction(function () use ($initial, $code, $volunteer, $allocations, &$error) {
+        $updated = DB::transaction(function () use ($initial, $code, $volunteer, $allocations, &$error, &$failedOtpAlert) {
             // Canonical lock order: foods -> requests -> deliveries
             $food = Food::lockForUpdate()->findOrFail($initial->request->food_id);
             $benefit = FoodRequest::with(['food', 'delivery'])->lockForUpdate()->findOrFail($initial->request_id);
@@ -343,6 +441,18 @@ class HandoverOtpService
             }
             if (!Hash::check($code, $otp->code_hash)) {
                 $otp->increment('attempts');
+                $attempts = (int) $otp->fresh()->attempts;
+                if ($attempts >= (int) config('notifications.otp_failure_alert_threshold', 3)) {
+                    $failedOtpAlert = [
+                        'otp_id' => $otp->id,
+                        'request_id' => $benefit->id,
+                        'food_id' => $food->id,
+                        'food_title' => $food->title,
+                        'stage' => 'beneficiary_delivery',
+                        'attempts' => $attempts,
+                        'actor_role' => 'volunteer',
+                    ];
+                }
                 $error = ['otp' => ['The delivery receipt OTP code is incorrect.']];
                 return null;
             }
@@ -366,6 +476,37 @@ class HandoverOtpService
 
             return $delivery->fresh(['request.food.restaurant', 'request.beneficiary', 'volunteer']);
         }, 3);
+
+        $dispatcher = app(NotificationDispatcher::class);
+        if ($failedOtpAlert !== null) {
+            $threshold = (int) config('notifications.otp_failure_alert_threshold', 3);
+            $alertBucket = $failedOtpAlert['attempts'] >= 5 ? 'lockout' : "threshold_{$threshold}";
+            $dispatcher->sendToAdmins(
+                new AdminOperationalAlertNotification('otp_verification_failures', $failedOtpAlert),
+                dedupeKey: "otp_failures:{$failedOtpAlert['otp_id']}:{$alertBucket}",
+                eventType: 'otp_verification_failures',
+                subjectType: 'food_request',
+                subjectId: $failedOtpAlert['request_id'],
+            );
+        }
+
+        if ($updated && $updated->request) {
+            $req = $updated->request;
+            foreach ([
+                ['user' => $req->food?->restaurant, 'role' => 'restaurant'],
+                ['user' => $req->beneficiary, 'role' => 'beneficiary'],
+                ['user' => $updated->volunteer, 'role' => 'volunteer'],
+            ] as $target) {
+                $dispatcher->send(
+                    $target['user'],
+                    new DeliveryStageNotification($req, 'completed', $target['role'], $updated),
+                    dedupeKey: "delivery_stage:{$req->id}:completed:{$target['role']}",
+                    eventType: 'delivery_completed',
+                    subjectType: 'food_request',
+                    subjectId: $req->id,
+                );
+            }
+        }
 
         return ['delivery' => $updated, 'errors' => $error];
     }

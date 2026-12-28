@@ -12,6 +12,7 @@ use App\Models\FoodCategory;
 use App\Models\FoodRequest;
 use App\Notifications\CancellationRequestDecisionNotification;
 use App\Services\FoodAllocations;
+use App\Services\NotificationDispatcher;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -87,8 +88,10 @@ class AdminFoodMonitoringController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($id);
 
-            return $allocations->adminCancel($food, $data['scope'], $data['reason'], $request->user());
+            return $allocations->adminCancel($food, $data['scope'], $data['reason'], $request->user(), dispatchNotifications: false);
         });
+
+        $allocations->dispatchAdminCancelNotifications($result['food'], $result['scope'], $result['reason'], $result['recipients']);
 
         return response()->json([
             'food' => $this->foodRow($result['food']->load($this->foodRelations()), $request),
@@ -152,6 +155,7 @@ class AdminFoodMonitoringController extends Controller
             $admin = $request->user();
             $decisionNote = isset($data['reason']) && trim($data['reason']) !== '' ? trim($data['reason']) : null;
 
+            $cancelResult = null;
             if ($data['decision'] === 'reject') {
                 $cr->update([
                     'status' => 'rejected',
@@ -162,7 +166,7 @@ class AdminFoodMonitoringController extends Controller
             } else {
                 $scope = $data['decision'] === 'approve_all' ? 'all' : 'available_only';
                 $cancelReason = $decisionNote ?? $cr->reason;
-                $allocations->adminCancel($food, $scope, $cancelReason, $admin);
+                $cancelResult = $allocations->adminCancel($food, $scope, $cancelReason, $admin, dispatchNotifications: false);
                 $cr->update([
                     'status' => $scope === 'all' ? 'approved_all' : 'approved_available_only',
                     'admin_decision_reason' => $decisionNote,
@@ -171,10 +175,26 @@ class AdminFoodMonitoringController extends Controller
                 ]);
             }
 
-            $cr->donor?->notify(new CancellationRequestDecisionNotification($cr->fresh('food')));
-
-            return ['cancellation_request' => $cr->fresh(['food', 'donor', 'reviewer']), 'food' => $food->fresh()];
+            return [
+                'cancellation_request' => $cr->fresh(['food', 'donor', 'reviewer']),
+                'food' => $food->fresh(),
+                'cancel_result' => $cancelResult,
+            ];
         });
+
+        if ($result['cancel_result'] !== null) {
+            $crRes = $result['cancel_result'];
+            $allocations->dispatchAdminCancelNotifications($crRes['food'], $crRes['scope'], $crRes['reason'], $crRes['recipients']);
+        }
+
+        app(NotificationDispatcher::class)->send(
+            $result['cancellation_request']->donor,
+            new CancellationRequestDecisionNotification($result['cancellation_request']),
+            dedupeKey: "cancellation_request_decision:{$result['cancellation_request']->id}",
+            eventType: 'donation_cancellation_decision',
+            subjectType: 'food',
+            subjectId: $result['cancellation_request']->food_id,
+        );
 
         return response()->json([
             'cancellation_request' => $result['cancellation_request'],

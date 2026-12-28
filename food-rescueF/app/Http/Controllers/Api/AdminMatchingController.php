@@ -12,9 +12,11 @@ use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Notifications\ConflictResolvedNotification;
 use App\Notifications\RequestDecisionNotification;
+use App\Notifications\RequestStatusNotification;
 use App\Services\FoodAllocations;
 use App\Services\HandoverOtpService;
 use App\Services\MatchingService;
+use App\Services\NotificationDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -91,12 +93,28 @@ class AdminMatchingController extends Controller
                 'approved_at' => now(),
                 'auto_approved' => false,
             ]);
-            if ($benefit->beneficiary) {
-                $benefit->beneficiary->notify(new RequestDecisionNotification($benefit->fresh('food'), 'accepted'));
-            }
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
         }, 3);
+
+        $dispatcher = app(NotificationDispatcher::class);
+        $dispatcher->send(
+            $benefit->beneficiary,
+            new RequestDecisionNotification($benefit, 'accepted'),
+            dedupeKey: "request_decision:{$benefit->id}:accepted",
+            eventType: 'request_accepted',
+            subjectType: 'food_request',
+            subjectId: $benefit->id,
+        );
+        // 6.3 #1 Notify donor that a beneficiary request was approved for their donation.
+        $dispatcher->send(
+            $benefit->food?->restaurant,
+            new RequestStatusNotification($benefit, 'donor_request_approved', 'restaurant', extra: ['auto_approved' => false]),
+            dedupeKey: "donor_request_approved:{$benefit->id}",
+            eventType: 'donor_request_approved',
+            subjectType: 'food_request',
+            subjectId: $benefit->id,
+        );
 
         if ($benefit->type === 'pickup') {
             $otpService->issueForRequest($benefit);
@@ -118,12 +136,18 @@ class AdminMatchingController extends Controller
                 'status' => 'rejected',
                 'rejection_reason' => $data['reason'],
             ]);
-            if ($benefit->beneficiary) {
-                $benefit->beneficiary->notify(new RequestDecisionNotification($benefit->fresh('food'), 'rejected', $data['reason']));
-            }
 
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer']);
         });
+
+        app(NotificationDispatcher::class)->send(
+            $benefit->beneficiary,
+            new RequestDecisionNotification($benefit, 'rejected', $data['reason']),
+            dedupeKey: "request_decision:{$benefit->id}:rejected",
+            eventType: 'request_rejected',
+            subjectType: 'food_request',
+            subjectId: $benefit->id,
+        );
 
         $next = $matching->recommendForFood($benefit->food)->first();
 
@@ -268,15 +292,20 @@ class AdminMatchingController extends Controller
                 'created_at' => now(),
             ]);
 
-            $notification = new ConflictResolvedNotification($benefit->fresh(), $data['resolved_status'], $data['reason']);
-            collect([
-                $benefit->beneficiary,
-                $benefit->food?->restaurant,
-                $benefit->delivery?->volunteer,
-            ])->filter()->unique('id')->each(fn (User $u) => $u->notify($notification));
-
             return $benefit->fresh(['food.restaurant', 'food.category', 'beneficiary.beneficiary', 'delivery.volunteer', 'conflictLogs.admin']);
         }, 3);
+
+        $dispatcher = app(NotificationDispatcher::class);
+        foreach ([
+            ['user' => $resolved->beneficiary, 'role' => 'beneficiary'],
+            ['user' => $resolved->food?->restaurant, 'role' => 'restaurant'],
+            ['user' => $resolved->delivery?->volunteer, 'role' => 'volunteer'],
+        ] as $target) {
+            $dispatcher->send(
+                $target['user'],
+                new ConflictResolvedNotification($resolved, $data['resolved_status'], $data['reason'], $target['role']),
+            );
+        }
 
         return response()->json([
             'request' => new RequestResource($resolved),

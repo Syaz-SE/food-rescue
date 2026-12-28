@@ -8,6 +8,7 @@ use App\Models\Delivery;
 use App\Models\User;
 use App\Models\Volunteer;
 use App\Notifications\AccountStatusNotification;
+use App\Services\NotificationDispatcher;
 use App\Services\VolunteerRegistrationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -126,15 +127,26 @@ class AdminVolunteerController extends Controller
         ]);
         $active = (bool) $data['active'];
 
-        DB::transaction(function () use ($id, $active, $data) {
+        [$user, $changed] = DB::transaction(function () use ($id, $active, $data) {
             $user = User::where('role', 'volunteer')->whereKey($id)->lockForUpdate()->firstOrFail();
             abort_if($user->volunteer?->blocksAccess(), 409, 'Volunteer registration must be approved before changing activation.');
+            $changed = false;
             if ($user->is_deleted === $active) {
                 $user->update(['is_deleted' => !$active]);
                 $user->tokens()->delete();
-                $user->notify(new AccountStatusNotification($active ? 'reactivated' : 'suspended', $data['reason'] ?? null));
+                $changed = true;
             }
+
+            return [$user->fresh(), $changed];
         });
+
+        if ($changed) {
+            app(NotificationDispatcher::class)->send(
+                $user,
+                new AccountStatusNotification($active, $data['reason'] ?? null),
+                allowInactive: true,
+            );
+        }
 
         return $this->show($id, $service);
     }

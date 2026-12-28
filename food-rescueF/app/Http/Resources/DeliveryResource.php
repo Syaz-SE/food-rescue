@@ -18,6 +18,7 @@ class DeliveryResource extends JsonResource
             'status' => $this->status,
             'assigned_by' => $this->assigned_by,
             'assigned_at' => $this->assigned_at?->toIso8601String(),
+            'acceptance_deadline_at' => $this->acceptance_deadline_at?->toIso8601String(),
             'accepted_at' => $this->accepted_at?->toIso8601String(),
             'picked_up_at' => $this->picked_up_at?->toIso8601String(),
             'delivered_at' => $this->delivered_at?->toIso8601String(),

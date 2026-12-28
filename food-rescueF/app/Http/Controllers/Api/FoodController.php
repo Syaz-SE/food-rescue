@@ -10,7 +10,9 @@ use App\Models\FoodCategory;
 use App\Models\FoodRequest;
 use App\Models\User;
 use App\Notifications\CancellationRequestSubmittedNotification;
+use App\Notifications\DonationCancelledNotification;
 use App\Services\FoodAllocations;
+use App\Services\NotificationDispatcher;
 use App\Support\DonationQuantity;
 use App\Support\GeoDistance;
 use Illuminate\Http\Request;
@@ -320,7 +322,11 @@ class FoodController extends Controller
         $active = $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED]);
         abort_if((clone $active)->whereHas('delivery', fn ($delivery) => $delivery->whereIn('status', ['picked_up', 'in_delivery']))->exists(),
             409, 'A picked-up delivery must be closed before cancelling the donation.');
-        foreach ($active->lockForUpdate()->get() as $benefit) {
+        $cancelledBeneficiaries = collect();
+        foreach ($active->with('beneficiary')->lockForUpdate()->get() as $benefit) {
+            if ($benefit->beneficiary) {
+                $cancelledBeneficiaries->push($benefit->beneficiary);
+            }
             $allocations->cancel($food, $benefit);
         }
         $food->forceFill([
@@ -330,6 +336,20 @@ class FoodController extends Controller
             'cancelled_by' => $request->user()->id,
             'cancelled_at' => now(),
         ])->save();
+
+        $freshFood = $food->fresh();
+        $dispatcher = app(NotificationDispatcher::class);
+        if ($cancelledBeneficiaries->isNotEmpty()) {
+            $dispatcher->send(
+                $cancelledBeneficiaries,
+                new DonationCancelledNotification($freshFood, 'all', 'Cancelled by donor', 'beneficiary', 'restaurant'),
+                dedupeKey: "donation_direct_cancel:{$freshFood->id}:beneficiaries",
+                eventType: 'donation_cancelled',
+                subjectType: 'food',
+                subjectId: $freshFood->id,
+            );
+        }
+
         return response()->json(['ok' => true]);
     }
 
@@ -353,21 +373,24 @@ class FoodController extends Controller
                 'A cancellation request is already pending administrator review.'
             );
 
-            $cr = DonationCancellationRequest::create([
+            return DonationCancellationRequest::create([
                 'food_id' => $food->id,
                 'donor_id' => $request->user()->id,
                 'reason' => trim($data['reason']),
                 'status' => 'pending',
             ]);
-
-            $notification = new CancellationRequestSubmittedNotification($cr->load('food'));
-            User::where('role', 'admin')->where('is_deleted', false)
-                ->each(fn (User $admin) => $admin->notify($notification));
-
-            return $cr;
         });
 
-        return response()->json($cancellationRequest->load('food'), 201);
+        $cancellationRequest->load('food');
+        app(NotificationDispatcher::class)->sendToAdmins(
+            new CancellationRequestSubmittedNotification($cancellationRequest),
+            dedupeKey: "cancellation_request_submitted:{$cancellationRequest->id}",
+            eventType: 'donation_cancellation_requested',
+            subjectType: 'food',
+            subjectId: $cancellationRequest->food_id,
+        );
+
+        return response()->json($cancellationRequest, 201);
     }
 
     public function restaurantStats(Request $request)

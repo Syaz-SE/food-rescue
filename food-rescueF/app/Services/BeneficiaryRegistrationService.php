@@ -99,7 +99,7 @@ class BeneficiaryRegistrationService
 
     public function review(int $id, int $version, bool $approve, ?string $reason, User $admin, ?string $priorityLevel = null): Beneficiary
     {
-        return DB::transaction(function () use ($id, $version, $approve, $reason, $admin, $priorityLevel) {
+        [$user, $profile] = DB::transaction(function () use ($id, $version, $approve, $reason, $admin, $priorityLevel) {
             $user = User::where('role', 'beneficiary')->lockForUpdate()->findOrFail($id);
             abort_if($user->is_deleted, 409, 'This account is suspended.');
             $profile = $user->beneficiary()->firstOrFail();
@@ -125,10 +125,17 @@ class BeneficiaryRegistrationService
             $profile->forceFill($fill)->save();
 
             $user->tokens()->delete();
-            $user->notify(new BeneficiaryReviewNotification($approve));
 
-            return $profile;
+            return [$user->fresh(), $profile];
         });
+
+        app(NotificationDispatcher::class)->send(
+            $user,
+            new BeneficiaryReviewNotification($approve, $approve ? null : $reason),
+            allowInactive: true,
+        );
+
+        return $profile;
     }
 
     public function documents(Beneficiary $profile): array

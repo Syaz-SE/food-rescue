@@ -195,7 +195,7 @@ class TermsService
 
         $users = $this->outdatedUsersQuery($termsVersion->version)->get();
         if ($users->isNotEmpty()) {
-            Notification::send($users, new TermsUpdatedNotification($termsVersion));
+            app(NotificationDispatcher::class)->send($users, new TermsUpdatedNotification($termsVersion));
         }
 
         return [

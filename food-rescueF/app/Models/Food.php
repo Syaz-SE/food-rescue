@@ -105,20 +105,24 @@ class Food extends Model
 
     public function expirationCondition(Carbon $at): string
     {
+        $nearHours = (int) config('notifications.near_expiration_hours', 24);
+
         return match (true) {
             $this->expiry_datetime === null => 'unknown',
             $this->expiry_datetime <= $at => 'expired',
-            $this->expiry_datetime <= $at->copy()->addHours(24) => 'near_expiration',
+            $this->expiry_datetime <= $at->copy()->addHours($nearHours) => 'near_expiration',
             default => 'valid',
         };
     }
 
     public function scopeExpiration(Builder $query, string $condition, Carbon $at): Builder
     {
+        $nearHours = (int) config('notifications.near_expiration_hours', 24);
+
         return match ($condition) {
             'expired' => $query->where('expiry_datetime', '<=', $at),
-            'near_expiration' => $query->where('expiry_datetime', '>', $at)->where('expiry_datetime', '<=', $at->copy()->addHours(24)),
-            'valid' => $query->where('expiry_datetime', '>', $at->copy()->addHours(24)),
+            'near_expiration' => $query->where('expiry_datetime', '>', $at)->where('expiry_datetime', '<=', $at->copy()->addHours($nearHours)),
+            'valid' => $query->where('expiry_datetime', '>', $at->copy()->addHours($nearHours)),
             'unknown' => $query->whereNull('expiry_datetime'),
         };
     }

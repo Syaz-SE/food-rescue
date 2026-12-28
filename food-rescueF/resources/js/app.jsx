@@ -5,6 +5,7 @@ import { Toaster } from "sonner";
 
 import { AuthProvider } from "./context/AuthContext";
 import { LangProvider } from "./context/LangContext";
+import { NotificationProvider } from "./context/NotificationContext";
 import { Protected } from "./components/Protected";
 
 import Landing from "./pages/Landing";
@@ -25,22 +26,25 @@ import AdminFeedback from "./pages/AdminFeedback";
 import DonorRegistration, { BeneficiaryApplication, DonorApplication, VolunteerApplication } from "./pages/DonorRegistration";
 import Terms from "./pages/Terms";
 import Account from "./pages/Account";
+import Notifications from "./pages/Notifications";
 
 function App() {
   return (
     <LangProvider>
       <AuthProvider>
-        <BrowserRouter>
-          <Toaster position="top-center" richColors />
-          <Routes>
-            <Route path="/" element={<Landing />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route path="/donor/registration" element={<DonorApplication />} />
-            <Route path="/beneficiary/registration" element={<BeneficiaryApplication />} />
-            <Route path="/volunteer/registration" element={<VolunteerApplication />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/account" element={<Protected allowOutdatedTerms><Account /></Protected>} />
+        <NotificationProvider>
+          <BrowserRouter>
+            <Toaster position="top-center" richColors />
+            <Routes>
+              <Route path="/" element={<Landing />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route path="/donor/registration" element={<DonorApplication />} />
+              <Route path="/beneficiary/registration" element={<BeneficiaryApplication />} />
+              <Route path="/volunteer/registration" element={<VolunteerApplication />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/account" element={<Protected allowOutdatedTerms><Account /></Protected>} />
+              <Route path="/notifications" element={<Protected allowOutdatedTerms><Notifications /></Protected>} />
 
             <Route path="/browse" element={<Protected roles={["beneficiary"]}><Browse /></Protected>} />
             <Route path="/food/:id" element={<Protected><FoodDetails /></Protected>} />
@@ -68,9 +72,10 @@ function App() {
             <Route path="/admin/deliveries" element={<Protected roles={["admin"]}><AdminDashboard tab="deliveries" /></Protected>} />
             <Route path="/admin/analytics" element={<Protected roles={["admin"]}><AdminDashboard tab="analytics" /></Protected>} />
             <Route path="/admin/feedback" element={<Protected roles={["admin"]}><AdminFeedback /></Protected>} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </NotificationProvider>
       </AuthProvider>
     </LangProvider>
   );

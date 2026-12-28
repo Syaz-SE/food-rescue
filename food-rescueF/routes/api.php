@@ -60,6 +60,7 @@ Route::middleware(['auth:sanctum', 'donor.active'])->group(function () {
     Route::post('/terms/accept', [TermsController::class, 'accept']);
     Route::get('/terms/history', [TermsController::class, 'history']);
     Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::get('/notifications/{id}', [NotificationController::class, 'show']);
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::post('/requests/{id}/report-conflict', [RequestController::class, 'reportConflict'])->whereNumber('id');

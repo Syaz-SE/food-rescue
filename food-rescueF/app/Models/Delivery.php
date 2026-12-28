@@ -20,6 +20,7 @@ class Delivery extends Model
         'status',
         'assigned_by',
         'assigned_at',
+        'acceptance_deadline_at',
         'accepted_at',
         'picked_up_at',
         'delivered_at',
@@ -29,6 +30,7 @@ class Delivery extends Model
 
     protected $casts = [
         'assigned_at' => 'datetime',
+        'acceptance_deadline_at' => 'datetime',
         'accepted_at' => 'datetime',
         'picked_up_at' => 'datetime',
         'delivered_at' => 'datetime',

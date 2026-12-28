@@ -3,31 +3,26 @@
 namespace App\Notifications;
 
 use App\Models\TermsVersion;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
-class TermsUpdatedNotification extends Notification
+class TermsUpdatedNotification extends BasePlatformNotification
 {
-    use Queueable;
-
     public function __construct(public readonly TermsVersion $termsVersion)
     {
+        $this->configureNotificationQueue();
     }
 
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
-    public function toArray(object $notifiable): array
+    protected function payload(object $notifiable): array
     {
         $requires = (bool) $this->termsVersion->requires_acceptance;
         $version = $this->termsVersion->version;
 
         return [
             'type' => 'terms_updated',
+            'category' => 'policy',
             'version' => $version,
             'title' => $this->termsVersion->title,
+            'title_ar' => 'تحديث سياسات وشروط المنصة',
+            'title_en' => 'Platform Terms & Conditions Updated',
             'summary' => $this->termsVersion->summary,
             'requires_acceptance' => $requires,
             'published_at' => optional($this->termsVersion->published_at)->toIso8601String(),

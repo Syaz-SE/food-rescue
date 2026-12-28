@@ -53,7 +53,8 @@ class SystemAuditIntegrationAndSecurityTest extends TestCase
         // Also test donor phone-change OTP 5-attempt lockout persistence!
         $newPhone = '+967779876543';
         $this->requested('POST', '/auth/phone/request-otp', ['new_phone' => $newPhone], $donorToken)->assertOk();
-        $notif = $donor->notifications()->latest()->firstOrFail();
+        $notif = $donor->notifications()->get()->first(fn ($n) => ($n->data['type'] ?? null) === 'phone_change_otp');
+        $this->assertNotNull($notif);
         preg_match('/(\d{6})/', $notif->data['message_en'], $m);
         $realPhoneOtp = $m[1];
         $wrongPhoneOtp = $realPhoneOtp === '000000' ? '111111' : '000000';

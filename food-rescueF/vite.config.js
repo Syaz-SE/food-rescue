@@ -10,4 +10,10 @@ export default defineConfig({
     }),
     react(),
   ],
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./tests/frontend/setupTests.js"],
+    include: ["tests/frontend/**/*.test.{js,jsx}"],
+  },
 });

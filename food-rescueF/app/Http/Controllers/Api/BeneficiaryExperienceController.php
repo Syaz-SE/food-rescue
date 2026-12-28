@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Volunteer;
 use App\Notifications\FeedbackSubmittedNotification;
 use App\Services\BeneficiaryLimits;
+use App\Services\NotificationDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -126,9 +127,13 @@ class BeneficiaryExperienceController extends Controller
             'status' => 'open',
         ]);
 
-        $notification = new FeedbackSubmittedNotification($feedback);
-        User::where('role', 'admin')->where('is_deleted', false)
-            ->each(fn (User $admin) => $admin->notify($notification));
+        app(NotificationDispatcher::class)->sendToAdmins(
+            new FeedbackSubmittedNotification($feedback),
+            dedupeKey: "feedback_submitted:{$feedback->id}",
+            eventType: 'beneficiary_feedback_submitted',
+            subjectType: 'beneficiary_feedback',
+            subjectId: $feedback->id,
+        );
 
         return response()->json([
             'id' => $feedback->id,

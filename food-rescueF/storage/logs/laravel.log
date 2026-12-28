@@ -10359,3 +10359,286 @@
 #63 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php(23): require_once('C://laragon//www//...')
 #64 {main}
 "} 
+[2026-12-28 13:02:48] local.ERROR: SQLSTATE[HY000] [2002] A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond (Connection: mysql, SQL: update `cache_locks` set `owner` = 3CgTOrBrWVsJwOYd, `expiration` = 1798549284 where `key` = food_rescue_api_cache_framework\schedule-046fee7d2bc74ba9a8eeb99b5e5fea8a8dbbda46 and (`owner` = 3CgTOrBrWVsJwOYd or `expiration` <= 1798462884)) {"exception":"[object] (Illuminate\\Database\\QueryException(code: 2002): SQLSTATE[HY000] [2002] A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond (Connection: mysql, SQL: update `cache_locks` set `owner` = 3CgTOrBrWVsJwOYd, `expiration` = 1798549284 where `key` = food_rescue_api_cache_framework\\schedule-046fee7d2bc74ba9a8eeb99b5e5fea8a8dbbda46 and (`owner` = 3CgTOrBrWVsJwOYd or `expiration` <= 1798462884)) at C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php:825)
+[stacktrace]
+#0 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(979): Illuminate/Database/Connection->runQueryCallback('update `cache_l...', Array, Object(Closure))
+#1 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(958): Illuminate/Database/Connection->tryAgainIfCausedByLostConnection(Object(Illuminate/Database/QueryException), 'update `cache_l...', Array, Object(Closure))
+#2 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(781): Illuminate/Database/Connection->handleQueryException(Object(Illuminate/Database/QueryException), 'update `cache_l...', Array, Object(Closure))
+#3 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(584): Illuminate/Database/Connection->run('update `cache_l...', Array, Object(Closure))
+#4 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(536): Illuminate/Database/Connection->affectingStatement('update `cache_l...', Array)
+#5 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Query/Builder.php(3830): Illuminate/Database/Connection->update('update `cache_l...', Array)
+#6 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Cache/DatabaseLock.php(79): Illuminate/Database/Query/Builder->update(Object(Illuminate/Support/Collection))
+#7 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Cache/Lock.php(91): Illuminate/Cache/DatabaseLock->acquire()
+#8 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/CacheEventMutex.php(66): Illuminate/Cache/Lock->get(Object(Closure))
+#9 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(207): Illuminate/Console/Scheduling/CacheEventMutex->exists(Object(Illuminate/Console/Scheduling/Event))
+#10 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(130): Illuminate/Console/Scheduling/ScheduleListCommand->listEvent(Object(Illuminate/Console/Scheduling/Event), 120, Array, 0, Object(DateTimeZone), '* * * * *')
+#11 [internal function]: Illuminate/Console/Scheduling/ScheduleListCommand->{closure:{closure:Illuminate/Console/Scheduling/ScheduleListCommand::displayForCli():128}:130}('* * * * *', 0)
+#12 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Arr.php(609): array_map(Object(Closure), Array, Array)
+#13 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Collection.php(799): Illuminate/Support/Arr::map(Array, Object(Closure))
+#14 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(129): Illuminate/Support/Collection->map(Object(Closure))
+#15 [internal function]: Illuminate/Console/Scheduling/ScheduleListCommand->{closure:Illuminate/Console/Scheduling/ScheduleListCommand::displayForCli():128}(Object(Illuminate/Console/Scheduling/Event), 0)
+#16 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Arr.php(609): array_map(Object(Closure), Array, Array)
+#17 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Collection.php(799): Illuminate/Support/Arr::map(Array, Object(Closure))
+#18 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Traits/EnumeratesValues.php(431): Illuminate/Support/Collection->map(Object(Closure))
+#19 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(128): Illuminate/Support/Collection->flatMap(Object(Closure))
+#20 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(267): Illuminate/Console/Scheduling/ScheduleListCommand->displayForCli(Object(Illuminate/Support/Collection), Object(DateTimeZone))
+#21 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(70): Illuminate/Console/Scheduling/ScheduleListCommand->display(Object(Illuminate/Support/Collection), Object(DateTimeZone))
+#22 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/BoundMethod.php(36): Illuminate/Console/Scheduling/ScheduleListCommand->handle(Object(Illuminate/Console/Scheduling/Schedule))
+#23 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/Util.php(43): Illuminate/Container/BoundMethod::{closure:Illuminate/Container/BoundMethod::call():35}()
+#24 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/BoundMethod.php(95): Illuminate/Container/Util::unwrapIfClosure(Object(Closure))
+#25 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/BoundMethod.php(35): Illuminate/Container/BoundMethod::callBoundMethod(Object(Illuminate/Foundation/Application), Array, Object(Closure))
+#26 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/Container.php(696): Illuminate/Container/BoundMethod::call(Object(Illuminate/Foundation/Application), Array, Array, NULL)
+#27 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Command.php(213): Illuminate/Container/Container->call(Array)
+#28 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Command/Command.php(341): Illuminate/Console/Command->execute(Object(Symfony/Component/Console/Input/ArgvInput), Object(Illuminate/Console/OutputStyle))
+#29 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Command.php(182): Symfony/Component/Console/Command/Command->run(Object(Symfony/Component/Console/Input/ArgvInput), Object(Illuminate/Console/OutputStyle))
+#30 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Application.php(1117): Illuminate/Console/Command->run(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#31 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Application.php(356): Symfony/Component/Console/Application->doRunCommand(Object(Illuminate/Console/Scheduling/ScheduleListCommand), Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#32 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Application.php(195): Symfony/Component/Console/Application->doRun(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#33 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Foundation/Console/Kernel.php(198): Symfony/Component/Console/Application->run(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#34 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Foundation/Application.php(1235): Illuminate/Foundation/Console/Kernel->handle(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#35 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/artisan(10): Illuminate/Foundation/Application->handleCommand(Object(Symfony/Component/Console/Input/ArgvInput))
+#36 {main}
+
+[previous exception] [object] (PDOException(code: 2002): SQLSTATE[HY000] [2002] A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond at C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connectors/Connector.php:67)
+[stacktrace]
+#0 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connectors/Connector.php(67): PDO::connect('mysql:host=127....', 'root', Object(SensitiveParameterValue), Array)
+#1 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connectors/Connector.php(85): Illuminate/Database/Connectors/Connector->createPdoConnection('mysql:host=127....', 'root', Object(SensitiveParameterValue), Array)
+#2 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connectors/Connector.php(48): Illuminate/Database/Connectors/Connector->tryAgainIfCausedByLostConnection(Object(PDOException), 'mysql:host=127....', 'root', Object(SensitiveParameterValue), Array)
+#3 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connectors/MySqlConnector.php(24): Illuminate/Database/Connectors/Connector->createConnection('mysql:host=127....', Array, Array)
+#4 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connectors/ConnectionFactory.php(185): Illuminate/Database/Connectors/MySqlConnector->connect(Array)
+#5 [internal function]: Illuminate/Database/Connectors/ConnectionFactory->{closure:Illuminate/Database/Connectors/ConnectionFactory::createPdoResolverWithHosts():180}()
+#6 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(1231): call_user_func(Object(Closure))
+#7 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(592): Illuminate/Database/Connection->getPdo()
+#8 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(812): Illuminate/Database/Connection->{closure:Illuminate/Database/Connection::affectingStatement():584}('update `cache_l...', Array)
+#9 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(979): Illuminate/Database/Connection->runQueryCallback('update `cache_l...', Array, Object(Closure))
+#10 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(958): Illuminate/Database/Connection->tryAgainIfCausedByLostConnection(Object(Illuminate/Database/QueryException), 'update `cache_l...', Array, Object(Closure))
+#11 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(781): Illuminate/Database/Connection->handleQueryException(Object(Illuminate/Database/QueryException), 'update `cache_l...', Array, Object(Closure))
+#12 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(584): Illuminate/Database/Connection->run('update `cache_l...', Array, Object(Closure))
+#13 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Connection.php(536): Illuminate/Database/Connection->affectingStatement('update `cache_l...', Array)
+#14 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Database/Query/Builder.php(3830): Illuminate/Database/Connection->update('update `cache_l...', Array)
+#15 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Cache/DatabaseLock.php(79): Illuminate/Database/Query/Builder->update(Object(Illuminate/Support/Collection))
+#16 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Cache/Lock.php(91): Illuminate/Cache/DatabaseLock->acquire()
+#17 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/CacheEventMutex.php(66): Illuminate/Cache/Lock->get(Object(Closure))
+#18 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(207): Illuminate/Console/Scheduling/CacheEventMutex->exists(Object(Illuminate/Console/Scheduling/Event))
+#19 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(130): Illuminate/Console/Scheduling/ScheduleListCommand->listEvent(Object(Illuminate/Console/Scheduling/Event), 120, Array, 0, Object(DateTimeZone), '* * * * *')
+#20 [internal function]: Illuminate/Console/Scheduling/ScheduleListCommand->{closure:{closure:Illuminate/Console/Scheduling/ScheduleListCommand::displayForCli():128}:130}('* * * * *', 0)
+#21 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Arr.php(609): array_map(Object(Closure), Array, Array)
+#22 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Collection.php(799): Illuminate/Support/Arr::map(Array, Object(Closure))
+#23 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(129): Illuminate/Support/Collection->map(Object(Closure))
+#24 [internal function]: Illuminate/Console/Scheduling/ScheduleListCommand->{closure:Illuminate/Console/Scheduling/ScheduleListCommand::displayForCli():128}(Object(Illuminate/Console/Scheduling/Event), 0)
+#25 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Arr.php(609): array_map(Object(Closure), Array, Array)
+#26 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Collection.php(799): Illuminate/Support/Arr::map(Array, Object(Closure))
+#27 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Collections/Traits/EnumeratesValues.php(431): Illuminate/Support/Collection->map(Object(Closure))
+#28 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(128): Illuminate/Support/Collection->flatMap(Object(Closure))
+#29 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(267): Illuminate/Console/Scheduling/ScheduleListCommand->displayForCli(Object(Illuminate/Support/Collection), Object(DateTimeZone))
+#30 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Scheduling/ScheduleListCommand.php(70): Illuminate/Console/Scheduling/ScheduleListCommand->display(Object(Illuminate/Support/Collection), Object(DateTimeZone))
+#31 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/BoundMethod.php(36): Illuminate/Console/Scheduling/ScheduleListCommand->handle(Object(Illuminate/Console/Scheduling/Schedule))
+#32 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/Util.php(43): Illuminate/Container/BoundMethod::{closure:Illuminate/Container/BoundMethod::call():35}()
+#33 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/BoundMethod.php(95): Illuminate/Container/Util::unwrapIfClosure(Object(Closure))
+#34 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/BoundMethod.php(35): Illuminate/Container/BoundMethod::callBoundMethod(Object(Illuminate/Foundation/Application), Array, Object(Closure))
+#35 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Container/Container.php(696): Illuminate/Container/BoundMethod::call(Object(Illuminate/Foundation/Application), Array, Array, NULL)
+#36 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Command.php(213): Illuminate/Container/Container->call(Array)
+#37 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Command/Command.php(341): Illuminate/Console/Command->execute(Object(Symfony/Component/Console/Input/ArgvInput), Object(Illuminate/Console/OutputStyle))
+#38 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Console/Command.php(182): Symfony/Component/Console/Command/Command->run(Object(Symfony/Component/Console/Input/ArgvInput), Object(Illuminate/Console/OutputStyle))
+#39 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Application.php(1117): Illuminate/Console/Command->run(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#40 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Application.php(356): Symfony/Component/Console/Application->doRunCommand(Object(Illuminate/Console/Scheduling/ScheduleListCommand), Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#41 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/symfony/console/Application.php(195): Symfony/Component/Console/Application->doRun(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#42 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Foundation/Console/Kernel.php(198): Symfony/Component/Console/Application->run(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#43 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/vendor/laravel/framework/src/Illuminate/Foundation/Application.php(1235): Illuminate/Foundation/Console/Kernel->handle(Object(Symfony/Component/Console/Input/ArgvInput), Object(Symfony/Component/Console/Output/ConsoleOutput))
+#44 C:/laragon/www/food-rescue1/food-rescue/food-rescueF/artisan(10): Illuminate/Foundation/Application->handleCommand(Object(Symfony/Component/Console/Input/ArgvInput))
+#45 {main}
+"} 
+[2026-12-28 13:22:56] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.22] with payload:
+{
+    "id": "84256e2a-683e-499c-bdac-8274f7f50e6f",
+    "type": "platform.notification",
+    "category": "request",
+    "title_ar": "\u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0642\u064a\u062f \u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629",
+    "title_en": "Benefit Request Under Review",
+    "message_ar": "\u062a\u0645 \u0627\u0633\u062a\u0644\u0627\u0645 \u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0631\u0642\u0645 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" \u0648\u0647\u0648 \u0627\u0644\u0622\u0646 \u0642\u064a\u062f \u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629.",
+    "message_en": "Your benefit request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" has been received and is currently under review.",
+    "action_url": "\/my-requests",
+    "data": {
+        "category": "request",
+        "title_ar": "\u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0642\u064a\u062f \u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629",
+        "title_en": "Benefit Request Under Review",
+        "action_url": "\/my-requests",
+        "type": "request_under_review",
+        "request_id": 5,
+        "food_id": 8,
+        "status": "pending",
+        "message_ar": "\u062a\u0645 \u0627\u0633\u062a\u0644\u0627\u0645 \u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0631\u0642\u0645 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" \u0648\u0647\u0648 \u0627\u0644\u0622\u0646 \u0642\u064a\u062f \u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629.",
+        "message_en": "Your benefit request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" has been received and is currently under review."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:22:56+00:00",
+    "socket": null
+}  
+[2026-12-28 13:24:09] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.22] with payload:
+{
+    "id": "b6c6617a-b119-494a-a1e7-b23f8df30a3d",
+    "type": "platform.notification",
+    "category": "request",
+    "title_ar": "\u062a\u0645 \u0642\u0628\u0648\u0644 \u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0648\u062d\u062c\u0632 \u0627\u0644\u0643\u0645\u064a\u0629",
+    "title_en": "Benefit Request Approved & Reserved",
+    "message_ar": "\u062a\u0645 \u0642\u0628\u0648\u0644 \u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0631\u0642\u0645 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\".",
+    "message_en": "Your benefit request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" was accepted.",
+    "action_url": "\/my-requests",
+    "data": {
+        "category": "request",
+        "title_ar": "\u062a\u0645 \u0642\u0628\u0648\u0644 \u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0648\u062d\u062c\u0632 \u0627\u0644\u0643\u0645\u064a\u0629",
+        "title_en": "Benefit Request Approved & Reserved",
+        "action_url": "\/my-requests",
+        "type": "request_accepted",
+        "request_id": 5,
+        "food_id": 8,
+        "decision": "accepted",
+        "reason": null,
+        "message_ar": "\u062a\u0645 \u0642\u0628\u0648\u0644 \u0637\u0644\u0628 \u0627\u0644\u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0631\u0642\u0645 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\".",
+        "message_en": "Your benefit request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" was accepted."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:24:09+00:00",
+    "socket": null
+}  
+[2026-12-28 13:24:09] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.19] with payload:
+{
+    "id": "b7d6a719-fd0d-4217-82a6-4c068d4645f4",
+    "type": "platform.notification",
+    "category": "donation",
+    "title_ar": "\u062a\u0645 \u0627\u0639\u062a\u0645\u0627\u062f \u0637\u0644\u0628 \u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0644\u062a\u0628\u0631\u0639\u0643",
+    "title_en": "Benefit Request Approved for Your Donation",
+    "message_ar": "\u062a\u0645 \u0627\u0639\u062a\u0645\u0627\u062f \u0637\u0644\u0628 \u0627\u0633\u062a\u0641\u0627\u062f\u0629 (#5) \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (1 meal).",
+    "message_en": "A benefit request (#5) for your donation \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (1 meal) has been approved.",
+    "action_url": "\/restaurant\/requests",
+    "data": {
+        "category": "donation",
+        "title_ar": "\u062a\u0645 \u0627\u0639\u062a\u0645\u0627\u062f \u0637\u0644\u0628 \u0627\u0633\u062a\u0641\u0627\u062f\u0629 \u0644\u062a\u0628\u0631\u0639\u0643",
+        "title_en": "Benefit Request Approved for Your Donation",
+        "action_url": "\/restaurant\/requests",
+        "type": "donor_request_approved",
+        "request_id": 5,
+        "food_id": 8,
+        "collection_type": "pickup",
+        "auto_approved": false,
+        "requested_quantity": "1.000",
+        "unit": "meal",
+        "message_ar": "\u062a\u0645 \u0627\u0639\u062a\u0645\u0627\u062f \u0637\u0644\u0628 \u0627\u0633\u062a\u0641\u0627\u062f\u0629 (#5) \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (1 meal).",
+        "message_en": "A benefit request (#5) for your donation \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (1 meal) has been approved."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:24:09+00:00",
+    "socket": null
+}  
+[2026-12-28 13:24:09] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.22] with payload:
+{
+    "id": "22fbd6d7-fdd5-40e0-8ee9-d7b6a45ab8ac",
+    "type": "platform.notification",
+    "category": "otp",
+    "title_ar": "\u0631\u0645\u0632 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u062c\u0627\u0647\u0632",
+    "title_en": "Food Handover OTP Ready",
+    "message_ar": "\u0631\u0645\u0632 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0644\u0644\u0637\u0644\u0628 #5 (\"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\") \u062c\u0627\u0647\u0632. \u0627\u0639\u0631\u0636\u0647 \u0644\u0644\u0645\u062a\u0628\u0631\u0639 \u0639\u0646\u062f \u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645.",
+    "message_en": "Your food handover OTP for request #5 (\"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\") is ready. Show it to the donor during collection.",
+    "action_url": "\/my-requests",
+    "data": {
+        "category": "otp",
+        "title_ar": "\u0631\u0645\u0632 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u062c\u0627\u0647\u0632",
+        "title_en": "Food Handover OTP Ready",
+        "action_url": "\/my-requests",
+        "type": "handover_otp_ready",
+        "stage": "donor_handover",
+        "request_id": 5,
+        "food_id": 8,
+        "recipient_role": "beneficiary",
+        "expires_at": "2026-12-29T13:24:09+00:00",
+        "message_ar": "\u0631\u0645\u0632 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0644\u0644\u0637\u0644\u0628 #5 (\"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\") \u062c\u0627\u0647\u0632. \u0627\u0639\u0631\u0636\u0647 \u0644\u0644\u0645\u062a\u0628\u0631\u0639 \u0639\u0646\u062f \u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645.",
+        "message_en": "Your food handover OTP for request #5 (\"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\") is ready. Show it to the donor during collection."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:24:09+00:00",
+    "socket": null
+}  
+[2026-12-28 13:24:09] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.19] with payload:
+{
+    "id": "3d7f21e2-a9fe-4c57-b129-73e9e826a430",
+    "type": "platform.notification",
+    "category": "otp",
+    "title_ar": "\u0631\u0645\u0632 \u062a\u0633\u0644\u064a\u0645 \u0627\u0644\u062a\u0628\u0631\u0639 \u062c\u0627\u0647\u0632 \u0644\u0644\u062a\u062d\u0642\u0642",
+    "title_en": "Food Handover OTP Ready for Verification",
+    "message_ar": "\u0627\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (\u0627\u0644\u0637\u0644\u0628 #5) \u062c\u0627\u0647\u0632 \u0644\u0644\u062a\u0633\u0644\u064a\u0645. \u0627\u0637\u0644\u0628 \u0631\u0645\u0632 \u0627\u0644\u062a\u062d\u0642\u0642 (OTP) \u0645\u0646 \u0627\u0644\u0645\u0633\u062a\u0644\u0645 \u0648\u0623\u062f\u062e\u0644\u0647 \u0644\u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062a\u0633\u0644\u064a\u0645.",
+    "message_en": "Donation \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (request #5) is ready for handover. Request the 6-digit OTP from the recipient and verify it to record handover.",
+    "action_url": "\/restaurant\/requests",
+    "data": {
+        "category": "otp",
+        "title_ar": "\u0631\u0645\u0632 \u062a\u0633\u0644\u064a\u0645 \u0627\u0644\u062a\u0628\u0631\u0639 \u062c\u0627\u0647\u0632 \u0644\u0644\u062a\u062d\u0642\u0642",
+        "title_en": "Food Handover OTP Ready for Verification",
+        "action_url": "\/restaurant\/requests",
+        "type": "donor_handover_otp_ready",
+        "stage": "donor_handover",
+        "request_id": 5,
+        "food_id": 8,
+        "recipient_role": "restaurant",
+        "expires_at": "2026-12-29T13:24:09+00:00",
+        "message_ar": "\u0627\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (\u0627\u0644\u0637\u0644\u0628 #5) \u062c\u0627\u0647\u0632 \u0644\u0644\u062a\u0633\u0644\u064a\u0645. \u0627\u0637\u0644\u0628 \u0631\u0645\u0632 \u0627\u0644\u062a\u062d\u0642\u0642 (OTP) \u0645\u0646 \u0627\u0644\u0645\u0633\u062a\u0644\u0645 \u0648\u0623\u062f\u062e\u0644\u0647 \u0644\u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062a\u0633\u0644\u064a\u0645.",
+        "message_en": "Donation \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" (request #5) is ready for handover. Request the 6-digit OTP from the recipient and verify it to record handover."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:24:09+00:00",
+    "socket": null
+}  
+[2026-12-28 13:27:42] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.19] with payload:
+{
+    "id": "f6dd3c92-2ee4-4aed-86db-00d2ca8efae8",
+    "type": "platform.notification",
+    "category": "delivery",
+    "title_ar": "\u0627\u0643\u062a\u0645\u0644 \u062a\u0633\u0644\u064a\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0628\u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+    "title_en": "Self-Pickup Handover Completed",
+    "message_ar": "\u062a\u0645 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0645\u0628\u0627\u0634\u0631\u0629\u064b \u0648\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" \u0628\u0646\u062c\u0627\u062d.",
+    "message_en": "Self-pickup food handover has been confirmed and request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" is now completed.",
+    "action_url": "\/restaurant\/requests",
+    "data": {
+        "category": "delivery",
+        "title_ar": "\u0627\u0643\u062a\u0645\u0644 \u062a\u0633\u0644\u064a\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0628\u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+        "title_en": "Self-Pickup Handover Completed",
+        "action_url": "\/restaurant\/requests",
+        "type": "self_pickup_completed",
+        "stage": "self_pickup_completed",
+        "request_id": 5,
+        "food_id": 8,
+        "delivery_id": null,
+        "collection_type": "pickup",
+        "message_ar": "\u062a\u0645 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0645\u0628\u0627\u0634\u0631\u0629\u064b \u0648\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" \u0628\u0646\u062c\u0627\u062d.",
+        "message_en": "Self-pickup food handover has been confirmed and request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" is now completed."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:27:42+00:00",
+    "socket": null
+}  
+[2026-12-28 13:27:42] local.INFO: Broadcasting [Illuminate\Notifications\Events\BroadcastNotificationCreated] on channels [private-App.Models.User.22] with payload:
+{
+    "id": "8260400b-374a-49c5-a801-567f49f075b4",
+    "type": "platform.notification",
+    "category": "delivery",
+    "title_ar": "\u0627\u0643\u062a\u0645\u0644 \u062a\u0633\u0644\u064a\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0628\u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+    "title_en": "Self-Pickup Handover Completed",
+    "message_ar": "\u062a\u0645 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0645\u0628\u0627\u0634\u0631\u0629\u064b \u0648\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" \u0628\u0646\u062c\u0627\u062d.",
+    "message_en": "Self-pickup food handover has been confirmed and request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" is now completed.",
+    "action_url": "\/my-requests",
+    "data": {
+        "category": "delivery",
+        "title_ar": "\u0627\u0643\u062a\u0645\u0644 \u062a\u0633\u0644\u064a\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0628\u0627\u0644\u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0645\u0628\u0627\u0634\u0631",
+        "title_en": "Self-Pickup Handover Completed",
+        "action_url": "\/my-requests",
+        "type": "self_pickup_completed",
+        "stage": "self_pickup_completed",
+        "request_id": 5,
+        "food_id": 8,
+        "delivery_id": null,
+        "collection_type": "pickup",
+        "message_ar": "\u062a\u0645 \u062a\u0623\u0643\u064a\u062f \u0627\u0633\u062a\u0644\u0627\u0645 \u0627\u0644\u0637\u0639\u0627\u0645 \u0645\u0628\u0627\u0634\u0631\u0629\u064b \u0648\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 #5 \u0644\u0644\u062a\u0628\u0631\u0639 \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" \u0628\u0646\u062c\u0627\u062d.",
+        "message_en": "Self-pickup food handover has been confirmed and request #5 for \"\u062e\u0628\u0632 \u0644\u0628\u0646\u0627\u0646\u064a\" is now completed."
+    },
+    "read_at": null,
+    "created_at": "2026-12-28T13:27:42+00:00",
+    "socket": null
+}  

@@ -7,6 +7,7 @@ use App\Http\Resources\UserResource;
 use App\Models\PhoneChangeOtp;
 use App\Models\User;
 use App\Notifications\PhoneChangeOtpNotification;
+use App\Services\NotificationDispatcher;
 use App\Support\PhoneNumber;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -130,7 +131,10 @@ class AccountController extends Controller
             ]);
         }, 3);
 
-        $user->notify(new PhoneChangeOtpNotification($data['new_phone'], $code));
+        app(NotificationDispatcher::class)->send(
+            $user,
+            new PhoneChangeOtpNotification($data['new_phone'], $code),
+        );
 
         return response()->json([
             'ok' => true,

@@ -3,41 +3,74 @@
 namespace App\Notifications;
 
 use App\Models\FoodRequest;
-use Illuminate\Notifications\Notification;
+use Illuminate\Support\Carbon;
 
-class HandoverOtpNotification extends Notification
+class HandoverOtpNotification extends BasePlatformNotification
 {
     public function __construct(
-        private FoodRequest $benefitRequest,
-        private string $recipientRole,
-        private string $stage = 'donor_handover',
-    ) {}
-
-    public function via(object $notifiable): array
-    {
-        return ['database'];
+        private readonly FoodRequest $benefitRequest,
+        private readonly string $recipientRole,
+        private readonly string $stage = 'donor_handover',
+        private readonly ?Carbon $expiresAt = null,
+    ) {
+        $this->configureNotificationQueue();
     }
 
-    public function toArray(object $notifiable): array
+    protected function payload(object $notifiable): array
     {
-        $title = $this->benefitRequest->food?->title ?? ('#' . $this->benefitRequest->food_id);
-        $actionUrl = $this->recipientRole === 'volunteer' ? '/volunteer/mine' : '/my-requests';
+        $this->benefitRequest->loadMissing('food');
+        $title = $this->benefitRequest->food?->title ?? ('#'.$this->benefitRequest->food_id);
         $isDeliveryReceipt = $this->stage === 'beneficiary_delivery';
+        $isDonorNotification = $this->recipientRole === 'restaurant';
 
-        // Never leak the raw OTP inside notification tables or logs; the authorized recipient fetches it securely via API.
+        $actionUrl = match ($this->recipientRole) {
+            'restaurant' => '/restaurant/requests',
+            'volunteer' => '/volunteer/mine',
+            default => '/my-requests',
+        };
+
+        $type = match (true) {
+            $isDonorNotification => 'donor_handover_otp_ready',
+            $isDeliveryReceipt => 'delivery_receipt_otp_ready',
+            default => 'handover_otp_ready',
+        };
+
+        [$titleAr, $titleEn, $msgAr, $msgEn] = match (true) {
+            $isDonorNotification => [
+                'رمز تسليم التبرع جاهز للتحقق',
+                'Food Handover OTP Ready for Verification',
+                "التبرع \"{$title}\" (الطلب #{$this->benefitRequest->id}) جاهز للتسليم. اطلب رمز التحقق (OTP) من المستلم وأدخله لتأكيد التسليم.",
+                "Donation \"{$title}\" (request #{$this->benefitRequest->id}) is ready for handover. Request the 6-digit OTP from the recipient and verify it to record handover.",
+            ],
+            $isDeliveryReceipt => [
+                'رمز تأكيد الاستلام النهائي جاهز',
+                'Final Delivery Receipt OTP Ready',
+                "رمز تأكيد استلام التوصيل للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتطوع عند وصول الطعام.",
+                "Your delivery receipt OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the volunteer when receiving the food.",
+            ],
+            default => [
+                'رمز تأكيد استلام الطعام جاهز',
+                'Food Handover OTP Ready',
+                "رمز تأكيد استلام الطعام للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتبرع عند الاستلام.",
+                "Your food handover OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the donor during collection.",
+            ],
+        };
+
+        // Never leak the raw OTP inside notification tables, logs, or WebSocket frames;
+        // authorized recipients fetch the 6-digit code strictly via GET /api/requests/{id}/handover-otp.
         return [
-            'type' => $isDeliveryReceipt ? 'delivery_receipt_otp_ready' : 'handover_otp_ready',
+            'type' => $type,
+            'category' => 'otp',
             'stage' => $this->stage,
             'request_id' => $this->benefitRequest->id,
             'food_id' => $this->benefitRequest->food_id,
             'recipient_role' => $this->recipientRole,
+            'expires_at' => $this->expiresAt?->toIso8601String(),
+            'title_ar' => $titleAr,
+            'title_en' => $titleEn,
             'action_url' => $actionUrl,
-            'message_ar' => $isDeliveryReceipt
-                ? "رمز تأكيد استلام التوصيل للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتطوع عند وصول الطعام."
-                : "رمز تأكيد استلام الطعام للطلب #{$this->benefitRequest->id} (\"{$title}\") جاهز. اعرضه للمتبرع عند الاستلام.",
-            'message_en' => $isDeliveryReceipt
-                ? "Your delivery receipt OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the volunteer when receiving the food."
-                : "Your food handover OTP for request #{$this->benefitRequest->id} (\"{$title}\") is ready. Show it to the donor during collection.",
+            'message_ar' => $msgAr,
+            'message_en' => $msgEn,
         ];
     }
 }

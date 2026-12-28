@@ -45,13 +45,13 @@ class FoodAllocations
         $food->forceFill(['collected_quantity' => $nextCollected])->save();
     }
 
-    public function adminCancel(Food $food, string $scope, string $reason, User $admin): array
+    public function adminCancel(Food $food, string $scope, string $reason, User $admin, bool $dispatchNotifications = true): array
     {
         abort_if(in_array($food->status, ['cancelled', 'completed'], true), 409, 'This donation is already finalized.');
 
-        $notifiedUsers = collect();
+        $recipients = collect();
         if ($food->restaurant) {
-            $notifiedUsers->push($food->restaurant);
+            $recipients->push(['user' => $food->restaurant, 'role' => 'restaurant']);
         }
 
         if ($scope === 'available_only') {
@@ -67,7 +67,7 @@ class FoodAllocations
                 foreach ($pendingRequests as $pending) {
                     $pending->update(['status' => 'cancelled', 'rejection_reason' => $reason]);
                     if ($pending->beneficiary) {
-                        $notifiedUsers->push($pending->beneficiary);
+                        $recipients->push(['user' => $pending->beneficiary, 'role' => 'beneficiary']);
                     }
                 }
                 $newOriginal = round($reserved + $received, 3);
@@ -92,11 +92,11 @@ class FoodAllocations
 
             foreach ($activeRequests as $req) {
                 if ($req->beneficiary) {
-                    $notifiedUsers->push($req->beneficiary);
+                    $recipients->push(['user' => $req->beneficiary, 'role' => 'beneficiary']);
                 }
                 foreach ($req->deliveries as $del) {
                     if ($del->volunteer && in_array($del->status, Delivery::ACTIVE_STATUSES, true)) {
-                        $notifiedUsers->push($del->volunteer);
+                        $recipients->push(['user' => $del->volunteer, 'role' => 'volunteer']);
                     }
                 }
                 $req->update(['status' => 'cancelled', 'rejection_reason' => $reason]);
@@ -113,14 +113,31 @@ class FoodAllocations
             ])->save();
         }
 
-        $notification = new DonationCancelledNotification($food->fresh(), $scope, $reason);
-        $notifiedUsers->unique('id')->each(fn (User $u) => $u->notify($notification));
+        $uniqueRecipients = $recipients->unique(fn ($entry) => $entry['user']->id)->values();
+        $freshFood = $food->fresh();
+
+        if ($dispatchNotifications) {
+            $this->dispatchAdminCancelNotifications($freshFood, $scope, $reason, $uniqueRecipients);
+        }
 
         return [
-            'food' => $food->fresh(),
+            'food' => $freshFood,
             'scope' => $scope,
-            'notified_count' => $notifiedUsers->unique('id')->count(),
+            'notified_count' => $uniqueRecipients->count(),
+            'recipients' => $uniqueRecipients,
+            'reason' => $reason,
         ];
+    }
+
+    public function dispatchAdminCancelNotifications(Food $food, string $scope, string $reason, $recipients): void
+    {
+        $dispatcher = app(NotificationDispatcher::class);
+        foreach ($recipients as $entry) {
+            $dispatcher->send(
+                $entry['user'],
+                new DonationCancelledNotification($food, $scope, $reason, $entry['role'], 'admin'),
+            );
+        }
     }
 
     public function receive(Food $food, FoodRequest $request, ?float $received, bool $finish): void

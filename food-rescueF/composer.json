@@ -7,6 +7,7 @@
     "require": {
         "php": "^8.3",
         "laravel/framework": "^11.0",
+        "laravel/reverb": "1.13.*",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.9"
     },
@@ -52,6 +53,14 @@
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true,
+        "audit": {
+            "ignore": {
+                "PKSA-f23f-sf8p-w2x9": "Laravel 11 caps laravel/reverb at v1.13.x; mitigated via allowed_origins + Nginx limit_conn until Laravel 12 upgrade.",
+                "PKSA-sr4v-jxnw-9jh4": "Mitigated in config/reverb.php by explicitly setting accept_client_events_from => members.",
+                "PKSA-chw4-v2fr-k8cp": "Mitigated via Nginx limit_conn + allowed_origins until Laravel 12 upgrade.",
+                "PKSA-1hwp-1kw4-h5vb": "Mitigated by disabling Redis scaling mode and not using client events until Laravel 12 upgrade."
+            }
+        },
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
