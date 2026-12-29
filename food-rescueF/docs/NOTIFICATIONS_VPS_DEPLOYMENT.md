@@ -32,8 +32,8 @@ REVERB_SCHEME=https
 REVERB_SERVER_HOST=127.0.0.1
 REVERB_SERVER_PORT=8080
 
-# Restrict WebSocket origins strictly to your production domain(s)
-REVERB_ALLOWED_ORIGINS=https://ikram.example.com
+# Restrict WebSocket origins strictly to your production hostname(s) (bare hostnames without scheme/port)
+REVERB_ALLOWED_ORIGINS=ikram.example.com
 REVERB_APP_MAX_CONNECTIONS=500
 REVERB_SCALING_ENABLED=false
 

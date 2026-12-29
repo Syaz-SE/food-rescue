@@ -17,8 +17,8 @@ export function normalizeNotification(raw) {
 
   return {
     id: String(id),
-    type: raw.type || nested.type || "notification",
-    category: raw.category || nested.category || "general",
+    type: nested.type || raw.type || "notification",
+    category: nested.category || raw.category || "general",
     title_ar: raw.title_ar || nested.title_ar || null,
     title_en: raw.title_en || nested.title_en || null,
     message_ar: raw.message_ar || nested.message_ar || null,

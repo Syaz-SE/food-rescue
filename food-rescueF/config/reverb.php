@@ -46,10 +46,20 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'http'),
                     'useTLS' => env('REVERB_SCHEME', 'http') === 'https',
                 ],
-                'allowed_origins' => array_values(array_filter(array_map(
-                    'trim',
+                'allowed_origins' => array_values(array_unique(array_filter(array_map(
+                    static function (string $origin): string {
+                        $origin = trim($origin);
+                        if ($origin === '' || $origin === '*') {
+                            return $origin;
+                        }
+                        if (str_contains($origin, '://')) {
+                            return (string) (parse_url($origin, PHP_URL_HOST) ?: $origin);
+                        }
+
+                        return (string) preg_replace('/:\d+$/', '', $origin);
+                    },
                     explode(',', (string) env('REVERB_ALLOWED_ORIGINS', '*'))
-                ))) ?: ['*'],
+                )))) ?: ['*'],
                 'ping_interval' => (int) env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => (int) env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
                 'max_connections' => env('REVERB_APP_MAX_CONNECTIONS') ? (int) env('REVERB_APP_MAX_CONNECTIONS') : 500,

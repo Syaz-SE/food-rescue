@@ -59,7 +59,7 @@ abstract class BasePlatformNotification extends Notification implements ShouldQu
     {
         $data = $this->normalizePayload($this->broadcastPayload($notifiable));
 
-        return new BroadcastMessage([
+        return (new BroadcastMessage([
             'id' => $this->id,
             'type' => $data['type'] ?? static::class,
             'category' => $data['category'] ?? 'general',
@@ -71,7 +71,7 @@ abstract class BasePlatformNotification extends Notification implements ShouldQu
             'data' => $data,
             'read_at' => null,
             'created_at' => now()->toIso8601String(),
-        ]);
+        ]))->onQueue((string) config('notifications.queue', 'notifications'));
     }
 
     /**
