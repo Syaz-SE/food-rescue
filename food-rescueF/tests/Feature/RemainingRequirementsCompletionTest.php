@@ -173,6 +173,9 @@ class RemainingRequirementsCompletionTest extends TestCase
         $preAccept = $this->requested('GET', '/deliveries/mine', [], $volToken)->assertOk()->json('0');
         $this->assertNull($preAccept['donor_phone']);
         $this->assertNull($preAccept['beneficiary_phone']);
+        $this->assertNull($preAccept['request']['beneficiary_phone']);
+        $this->assertNull($preAccept['request']['delivery_address']);
+        $this->assertNull($preAccept['delivery_latitude']);
 
         $acceptedDel = $this->requested('POST', "/deliveries/{$deliveryId}/accept-assignment", [], $volToken)->assertOk();
         $this->assertSame('+967771112233', $acceptedDel->json('donor_phone'));

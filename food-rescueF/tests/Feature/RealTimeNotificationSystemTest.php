@@ -508,6 +508,23 @@ class RealTimeNotificationSystemTest extends TestCase
         $this->assertSame(1, $ben->notifications()->get()->where('data.type', 'donation_expired')->where('data.food_id', $expiringFood->id)->count());
     }
 
+    public function test_rolled_back_operation_does_not_claim_an_event_or_broadcast(): void
+    {
+        Event::fake([BroadcastNotificationCreated::class]);
+        $user = $this->user();
+        $dispatcher = app(NotificationDispatcher::class);
+        DB::beginTransaction();
+        $dispatcher->send($user, new AccountStatusNotification(true), 'transaction-test');
+        $this->assertSame(1, $user->notifications()->count());
+        Event::assertNotDispatched(BroadcastNotificationCreated::class);
+        DB::rollBack();
+        $this->assertFalse($dispatcher->hasEvent('transaction-test'));
+        $this->assertSame(0, $user->notifications()->count());
+        $dispatcher->send($user, new AccountStatusNotification(true), 'transaction-test');
+        $id = $user->notifications()->sole()->id;
+        Event::assertDispatched(BroadcastNotificationCreated::class, fn ($event) => $event->notification->id === $id);
+    }
+
     public function test_notification_privacy_pagination_offline_persistence_and_private_channel_auth(): void
     {
         [$benA, $tokenA] = $this->approvedBeneficiary('+967700100051', 'bena@example.test');

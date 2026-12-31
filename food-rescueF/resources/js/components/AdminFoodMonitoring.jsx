@@ -96,7 +96,7 @@ export default function AdminFoodMonitoring({ donations }) {
   const statusText = (status) => t((donations ? "food_state_" : "request_state_") + status);
   const listColumns = donations ? [
     "donation_id", "title", "donation_category", "restaurant", "donation_original_quantity", "donation_remaining_quantity",
-    "donation_reserved_quantity", "donation_collected_quantity", "donation_received_quantity", "donation_meal_equivalent",
+    "donation_reserved_quantity", "donation_collected_quantity", "donation_received_quantity", "donation_cancelled_quantity", "donation_meal_equivalent",
     "donation_unit", "donation_prep_datetime", "donation_expiry_datetime",
     "expiration_condition", "status", "donor_donation_date", "donation_pickup_address",
   ] : [
@@ -106,7 +106,7 @@ export default function AdminFoodMonitoring({ donations }) {
 
   const foodCells = (food) => [
     food.id, food.title, category(food.category), food.donor_name, food.original_quantity ?? food.quantity,
-    food.remaining_quantity, food.reserved_quantity, food.collected_quantity ?? 0, food.received_quantity,
+    food.remaining_quantity, food.reserved_quantity, food.collected_quantity ?? 0, food.received_quantity, food.cancelled_quantity,
     food.meal_equivalent != null ? `${food.meal_equivalent} (${t("donation_unit_meal")})` : "—",
     unit(food.unit), date(food.prep_datetime),
     date(food.expiry_datetime), <Expiration food={food} />, <StatusBadge donation status={food.status} />, date(food.created_at), food.location,

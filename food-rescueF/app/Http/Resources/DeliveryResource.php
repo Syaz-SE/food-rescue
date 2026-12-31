@@ -37,7 +37,8 @@ class DeliveryResource extends JsonResource
             : null;
 
         $showFullContacts = $request?->user()?->role === 'admin'
-            || in_array($this->status, ['on_the_way', 'picked_up', 'in_delivery', 'delivered'], true);
+            || ($request?->user()?->id === $this->volunteer_id
+                && in_array($this->status, ['on_the_way', 'picked_up', 'in_delivery'], true));
 
         $deadlineSeconds = $this->status === 'awaiting_acceptance' && $this->acceptance_deadline_at
             ? $this->acceptance_deadline_at->getTimestamp() - now()->getTimestamp()
@@ -66,11 +67,11 @@ class DeliveryResource extends JsonResource
             'restaurant_name' => $donorOrg?->org_name ?? $donorUser?->full_name,
             'donor_contact_person' => $showFullContacts ? ($donorOrg?->contact_person ?? $donorUser?->full_name) : null,
             'donor_phone' => $showFullContacts ? ($donorOrg?->phone_number ?? $donorUser?->phone) : null,
-            'beneficiary_name' => $benUser?->full_name,
+            'beneficiary_name' => $showFullContacts ? ($benUser?->full_name) : null,
             'beneficiary_phone' => $showFullContacts ? ($benProfile?->phone_number ?? $benUser?->phone) : null,
-            'delivery_address' => $deliveryAddress,
-            'delivery_latitude' => $deliveryLat,
-            'delivery_longitude' => $deliveryLng,
+            'delivery_address' => $showFullContacts ? ($deliveryAddress) : null,
+            'delivery_latitude' => $showFullContacts ? ($deliveryLat) : null,
+            'delivery_longitude' => $showFullContacts ? ($deliveryLng) : null,
             'route_distance_km' => $routeDistanceKm,
             'requested_quantity' => $req?->requested_quantity,
             'unit' => $req?->unit,

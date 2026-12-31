@@ -113,11 +113,12 @@ class MonitorOperationalAlerts extends Command
                         ->where('assigned_at', '<=', $fallbackCutoff);
                 });
             })
-            ->pluck('id');
+            ->pluck('request_id', 'id');
 
         $expired = 0;
-        foreach ($candidates as $deliveryId) {
-            $delivery = DB::transaction(function () use ($deliveryId, $now, $fallbackCutoff) {
+        foreach ($candidates as $deliveryId => $requestId) {
+            $delivery = DB::transaction(function () use ($deliveryId, $requestId, $now, $fallbackCutoff) {
+                $req = FoodRequest::lockForUpdate()->find($requestId);
                 $del = Delivery::with(['request.food', 'volunteer'])->lockForUpdate()->find($deliveryId);
                 if (!$del || $del->status !== 'awaiting_acceptance') {
                     return null;
@@ -133,7 +134,6 @@ class MonitorOperationalAlerts extends Command
                     'decline_reason' => 'Volunteer acceptance deadline expired',
                 ]);
                 if ($del->request) {
-                    $req = FoodRequest::lockForUpdate()->find($del->request_id);
                     if ($req && $req->status === 'in_progress') {
                         $req->update(['status' => 'accepted']);
                     }

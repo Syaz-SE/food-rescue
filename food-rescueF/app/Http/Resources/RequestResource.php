@@ -14,6 +14,11 @@ class RequestResource extends JsonResource
         $food = $this->food;
         $rating = $this->relationLoaded('rating') ? $this->rating : null;
 
+        $viewer = $request->user();
+        $private = $viewer?->role === 'admin' || $viewer?->id === $this->beneficiary_id
+            || ($viewer?->role === 'volunteer' && $viewer->id === $delivery?->volunteer_id
+                && in_array($delivery->status, ['on_the_way', 'picked_up', 'in_delivery'], true));
+
         return [
             'id' => $this->id,
             'food_id' => $this->food_id,
@@ -26,11 +31,11 @@ class RequestResource extends JsonResource
             'food_status' => $food?->currentStatus(now()),
             'restaurant_id' => optional($food)->user_id,
             'restaurant_name' => optional(optional($food)->restaurant)->full_name,
-            'beneficiary_id' => $this->beneficiary_id,
-            'beneficiary_name' => optional($beneficiary)->full_name,
-            'beneficiary_phone' => $beneficiaryProfile?->phone_number ?? optional($beneficiary)->phone,
+            'beneficiary_id' => $private ? ($this->beneficiary_id) : null,
+            'beneficiary_name' => $private ? (optional($beneficiary)->full_name) : null,
+            'beneficiary_phone' => $private ? ($beneficiaryProfile?->phone_number ?? optional($beneficiary)->phone) : null,
             'beneficiary_type' => $this->beneficiary_type,
-            'beneficiary_need_level' => $beneficiaryProfile?->priority_level ?? 'normal',
+            'beneficiary_need_level' => $private ? ($beneficiaryProfile?->priority_level ?? 'normal') : null,
             'requested_quantity' => $this->requested_quantity,
             'requested_meals' => $this->unit === 'meal' ? $this->requested_quantity : null,
             'received_quantity' => $this->received_quantity,
@@ -43,11 +48,11 @@ class RequestResource extends JsonResource
             'type' => $this->type,
             'collection_method' => $this->type,
             'expected_collection_time' => $this->expected_collection_time?->toIso8601String(),
-            'delivery_address' => $this->delivery_address,
-            'delivery_latitude' => $this->delivery_latitude !== null ? (float) $this->delivery_latitude : null,
-            'delivery_longitude' => $this->delivery_longitude !== null ? (float) $this->delivery_longitude : null,
-            'food_meal_equivalent' => $food?->meal_equivalent !== null ? (float) $food->meal_equivalent : null,
-            'notes' => $this->notes,
+            'delivery_address' => $private ? ($this->delivery_address) : null,
+            'delivery_latitude' => $private ? ($this->delivery_latitude !== null ? (float) $this->delivery_latitude : null) : null,
+            'delivery_longitude' => $private ? ($this->delivery_longitude !== null ? (float) $this->delivery_longitude : null) : null,
+            'food_meal_equivalent' => $food?->equivalentMeals($food->original_quantity),
+            'notes' => $private ? ($this->notes) : null,
             'status' => $this->status,
             'delivery_status' => optional($delivery)->status,
             'tracking_stage' => $this->resource->trackingStage(),

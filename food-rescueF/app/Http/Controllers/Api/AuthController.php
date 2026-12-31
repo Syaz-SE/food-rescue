@@ -34,7 +34,7 @@ class AuthController extends Controller
             $request->merge(['phone' => PhoneNumber::normalize($request->input('phone'))]);
         }
 
-        $adminEmail = strtolower((string) env('ADMIN_EMAIL', 'admin@gmail.com'));
+        $adminEmail = strtolower((string) env('ADMIN_EMAIL', ''));
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:50', 'regex:' . PhoneNumber::REGEX, 'unique:users,phone'],
@@ -104,9 +104,9 @@ class AuthController extends Controller
             })
             ->first();
 
-        $adminEmail = strtolower((string) env('ADMIN_EMAIL', 'admin@gmail.com'));
-        $adminPassword = (string) env('ADMIN_PASSWORD', 'admin');
-        if (!$user && $emailLookup === $adminEmail && $password === $adminPassword) {
+        $adminEmail = strtolower((string) env('ADMIN_EMAIL', ''));
+        $adminPassword = (string) env('ADMIN_PASSWORD', '');
+        if (!$user && $adminEmail !== '' && $adminPassword !== '' && $emailLookup === $adminEmail && hash_equals($adminPassword, $password)) {
             $adminPhone = PhoneNumber::normalize((string) env('ADMIN_PHONE', '+967700000001')) ?? '+967700000001';
             if (User::withTrashed()->where('phone', $adminPhone)->exists()) {
                 $suffix = 1;

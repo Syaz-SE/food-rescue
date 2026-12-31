@@ -13,6 +13,30 @@ use Tests\TestCase;
 
 class SystemAuditIntegrationAndSecurityTest extends TestCase
 {
+    public function test_closed_donation_listing_respects_donor_ownership(): void
+    {
+        $first = $this->user('restaurant', 'first-donor@example.test');
+        $second = $this->user('restaurant', 'second-donor@example.test');
+        $volunteer = $this->user('volunteer', 'unassigned-volunteer@example.test');
+        $this->approvedOrganization($first);
+        $this->approvedOrganization($second);
+        $firstToken = $this->login($first->email, 'original-secret')->assertOk()->json('token');
+        $secondToken = $this->login($second->email, 'original-secret')->assertOk()->json('token');
+        $volunteerToken = $this->login($volunteer->email, 'original-secret')->assertOk()->json('token');
+        $food = $first->foods()->create([
+            'title' => 'Private cancelled donation', 'description' => 'Test', 'quantity' => '5 meal',
+            'location' => 'Gate', 'expiry_datetime' => now()->addDay(),
+        ]);
+        $this->requested('DELETE', "/food/{$food->id}", [], $firstToken)->assertOk();
+
+        $this->requested('GET', '/food?status=cancelled', [], $firstToken)
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $food->id);
+        foreach ([$secondToken, $volunteerToken] as $token) {
+            $this->requested('GET', '/food?status=cancelled', [], $token)->assertOk()->assertJsonCount(0);
+            $this->requested('GET', "/food/{$food->id}", [], $token)->assertNotFound();
+        }
+    }
+
     public function test_donor_otp_lockout_persists_across_ensure_donor_is_active_transaction(): void
     {
         $donor = $this->user('restaurant', 'lockout-donor@example.test');
@@ -136,14 +160,14 @@ class SystemAuditIntegrationAndSecurityTest extends TestCase
         $this->requested('PATCH', "/requests/{$reqId}/accept", [], $donorToken)->assertOk();
 
         $delId = $this->requested('POST', "/deliveries/{$reqId}/accept", [], $volToken)->assertCreated()->json('id');
-        $this->requested('PATCH', "/deliveries/{$delId}/status", ['status' => 'picked_up'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($delId, $volToken, 'picked_up')->assertOk();
         $this->requested('PATCH', "/deliveries/{$delId}/status", ['status' => 'in_delivery'], $volToken)->assertOk();
 
         // Volunteer marks delivered awaiting beneficiary confirmation -> open conflict
         $this->requested('PATCH', "/deliveries/{$delId}/status", [
             'status' => 'delivered',
             'await_beneficiary_confirmation' => true,
-        ], $volToken)->assertOk()->assertJsonPath('status', 'delivered');
+        ], $volToken)->assertOk()->assertJsonPath('status', 'in_delivery');
 
         // Neither beneficiary NOR donor may cancel an already-delivered order (409)!
         $this->requested('PATCH', "/requests/{$reqId}/cancel", [], $benToken)->assertConflict();
@@ -151,6 +175,7 @@ class SystemAuditIntegrationAndSecurityTest extends TestCase
 
         // Beneficiary confirms receipt -> closes request & resolves conflict & updates food ledger!
         $this->requested('PATCH', "/requests/{$reqId}/receive", [
+            'otp' => $this->receiptCode($reqId, 'beneficiary_delivery'),
             'received_quantity' => 3, 'final' => true,
         ], $benToken)->assertOk()
             ->assertJsonPath('status', 'completed')

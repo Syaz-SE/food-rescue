@@ -93,6 +93,7 @@ class DeliveryAssignedNotification extends BasePlatformNotification
             'food_id' => $food?->id,
             'food_title' => $title,
             'requested_quantity' => $qty,
+            'requested_meal_equivalent' => $food?->equivalentMeals($qty),
             'unit' => $unit,
             'pickup_location' => $pickupLocation,
             'delivery_location' => $deliveryLocation,

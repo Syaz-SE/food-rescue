@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Support\DonationQuantity;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class FoodResource extends JsonResource
@@ -10,9 +9,7 @@ class FoodResource extends JsonResource
     public function toArray($request): array
     {
         $at = $request->attributes->get('monitoring_time') ?? now();
-        $mealEquivalent = $this->meal_equivalent !== null
-            ? (float) $this->meal_equivalent
-            : DonationQuantity::mealEquivalent($this->original_quantity !== null ? (float) $this->original_quantity : null, $this->unit);
+        $mealEquivalent = $this->resource->equivalentMeals($this->original_quantity);
 
         return [
             'id' => $this->id,
@@ -20,6 +17,7 @@ class FoodResource extends JsonResource
             'description' => $this->description,
             'quantity' => $this->quantity,
             'original_quantity' => $this->original_quantity,
+            'cancelled_quantity' => $this->cancelled_quantity ?? 0,
             'remaining_quantity' => $this->remaining_quantity,
             'reserved_quantity' => $this->reserved_quantity,
             'collected_quantity' => $this->collected_quantity,

@@ -282,27 +282,22 @@ class AdminMatchingController extends Controller
                 ->findOrFail($id);
 
             $previousStatus = $benefit->status;
-            $conflictType = $benefit->detectConflictType() ?? 'manual_conflict';
-
-            abort_if(
-                in_array($previousStatus, ['completed', 'cancelled', 'rejected'], true) && $data['resolved_status'] !== $previousStatus,
-                409,
-                'Cannot transition an already finalized request to a different status.'
-            );
-
-            if ($data['resolved_status'] === 'completed' && $benefit->status !== 'completed') {
-                if (in_array($benefit->status, FoodRequest::RESERVED, true)) {
-                    $allocations->receive($food, $benefit, null, true);
-                } else {
-                    $benefit->update(['status' => 'completed']);
-                }
-                if ($benefit->delivery && $benefit->delivery->status !== 'delivered') {
+            $conflictType = $benefit->detectConflictType();
+            abort_unless($conflictType && in_array($previousStatus, FoodRequest::RESERVED, true),
+                409, 'Only an active reservation with an unresolved conflict may be overridden.');
+            $next = $data['resolved_status'];
+            if ($next === 'completed') {
+                $allocations->receive($food, $benefit, null, true);
+                if ($benefit->delivery && in_array($benefit->delivery->status, ['on_the_way', 'picked_up', 'in_delivery'], true)) {
                     $benefit->delivery->update(['status' => 'delivered', 'delivered_at' => now()]);
+                } elseif ($benefit->delivery?->status === 'awaiting_acceptance') {
+                    abort(409, 'Cannot complete an unaccepted assignment.');
                 }
-            } elseif ($data['resolved_status'] === 'cancelled' && $benefit->status !== 'cancelled') {
+                $benefit->handoverOtps()->whereNull('verified_at')->update(['expires_at' => now()]);
+            } elseif ($next === 'cancelled') {
                 $allocations->cancel($food, $benefit);
             } else {
-                $benefit->update(['status' => $data['resolved_status']]);
+                abort_unless($next === $previousStatus, 409, 'Use the assignment workflow to change the delivery stage.');
             }
 
             $benefit->update([

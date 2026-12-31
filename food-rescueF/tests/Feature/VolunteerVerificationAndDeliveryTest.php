@@ -132,13 +132,13 @@ class VolunteerVerificationAndDeliveryTest extends TestCase
 
         $this->requested('POST', '/deliveries/' . $del2Id . '/accept-assignment', [], $vol2Token)
             ->assertOk()->assertJsonPath('status', 'on_the_way');
-        $this->requested('PATCH', '/deliveries/' . $del2Id . '/status', ['status' => 'picked_up'], $vol2Token)
+        $this->verifyDeliveryStage($del2Id, $vol2Token, 'picked_up')
             ->assertOk()->assertJsonPath('status', 'picked_up');
         $this->assertSame('4.000', $food->fresh()->collected_quantity);
 
         $this->requested('PATCH', '/deliveries/' . $del2Id . '/status', ['status' => 'in_delivery'], $vol2Token)
             ->assertOk()->assertJsonPath('status', 'in_delivery');
-        $this->requested('PATCH', '/deliveries/' . $del2Id . '/status', ['status' => 'delivered'], $vol2Token)
+        $this->verifyDeliveryStage($del2Id, $vol2Token, 'delivered')
             ->assertOk()->assertJsonPath('status', 'delivered');
         $this->assertSame('4.000', $food->fresh()->received_quantity);
 

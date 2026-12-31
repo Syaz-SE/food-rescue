@@ -508,8 +508,8 @@ class BeneficiaryFunctionalRequirementsTest extends TestCase
 
         $delA = $this->requested('POST', "/deliveries/{$reqA}/accept", [], $volToken)->assertCreated()->json('id');
         $delB = $this->requested('POST', "/deliveries/{$reqB}/accept", [], $volToken)->assertCreated()->json('id');
-        $this->requested('PATCH', "/deliveries/{$delA}/status", ['status' => 'picked_up'], $volToken)->assertOk();
-        $this->requested('PATCH', "/deliveries/{$delB}/status", ['status' => 'picked_up'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($delA, $volToken, 'picked_up')->assertOk();
+        $this->verifyDeliveryStage($delB, $volToken, 'picked_up')->assertOk();
 
         $otpA = $this->requested('GET', "/requests/{$reqA}/handover-otp", [], $ben1Token)->assertOk()->json('code');
         $otpB = $this->requested('GET', "/requests/{$reqB}/handover-otp", [], $ben2Token)->assertOk()->json('code');

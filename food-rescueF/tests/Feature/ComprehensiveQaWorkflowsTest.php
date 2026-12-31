@@ -195,7 +195,7 @@ class ComprehensiveQaWorkflowsTest extends TestCase
         ], $adminToken)->assertCreated()->json('id');
 
         $this->requested('POST', '/deliveries/' . $deliveryId . '/accept-assignment', [], $volToken)->assertOk();
-        $this->requested('PATCH', '/deliveries/' . $deliveryId . '/status', ['status' => 'picked_up'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($deliveryId, $volToken, 'picked_up')->assertOk();
         $this->requested('PATCH', '/deliveries/' . $deliveryId . '/status', ['status' => 'in_delivery'], $volToken)->assertOk();
 
         // While in_delivery: donor cannot cancel donation or request, beneficiary cannot cancel request, admin overview counts active delivery
@@ -206,7 +206,7 @@ class ComprehensiveQaWorkflowsTest extends TestCase
             ->assertJsonPath('active_deliveries', 1);
 
         // Complete delivery -> verify all 5 quantity indicators are non-negative and exact
-        $this->requested('PATCH', '/deliveries/' . $deliveryId . '/status', ['status' => 'delivered'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($deliveryId, $volToken, 'delivered')->assertOk();
         $food = Food::findOrFail($foodId);
         $this->assertSame('10.000', $food->original_quantity);
         $this->assertSame('5.000', $food->remaining_quantity);

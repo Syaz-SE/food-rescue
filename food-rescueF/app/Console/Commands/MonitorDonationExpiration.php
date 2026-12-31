@@ -23,6 +23,7 @@ class MonitorDonationExpiration extends Command
         $nearHours = (int) config('notifications.near_expiration_hours', 24);
 
         Food::query()
+            ->whereIn('status', Food::LIVE)
             ->whereNotNull('expiry_datetime')
             ->where('expiry_datetime', '<=', $at->copy()->addHours($nearHours))
             ->whereNotExists(function ($events) use ($at) {
@@ -34,9 +35,9 @@ class MonitorDonationExpiration extends Command
             ->select('id')
             ->chunkById(200, function ($candidates) use ($at, $allocations, $dispatcher) {
                 foreach ($candidates as $candidate) {
-                    $outcome = DB::transaction(function () use ($candidate, $at, $allocations) {
+                    DB::transaction(function () use ($candidate, $at, $allocations, $dispatcher) {
                         $food = Food::lockForUpdate()->find($candidate->id);
-                        if (!$food) {
+                        if (!$food || !in_array($food->status, Food::LIVE, true)) {
                             return null;
                         }
                         $condition = $food->expirationCondition($at);
@@ -66,57 +67,42 @@ class MonitorDonationExpiration extends Command
                                         $affectedVolunteers->push($del->volunteer);
                                     }
                                 }
-                                $allocations->cancel($food, $benefit);
+                                $allocations->cancel($food, $benefit, expired: true);
                             }
                         }
 
                         DB::table('donation_expiration_events')->insert($key + ['created_at' => $at]);
                         $food->load(['restaurant' => fn ($user) => $user->withTrashed(), 'donorOrganization']);
 
-                        return [
-                            'food' => $food,
-                            'condition' => $condition,
-                            'beneficiaries' => $affectedBeneficiaries->unique('id')->values(),
-                            'volunteers' => $affectedVolunteers->unique('id')->values(),
-                        ];
-                    }, 3);
-
-                    if ($outcome === null) {
-                        continue;
-                    }
-
-                    /** @var Food $food */
-                    $food = $outcome['food'];
-                    $condition = $outcome['condition'];
-
-                    // 6.6 A: Notify administrators (deduplicated per food_id + expiry_version + condition).
-                    $dispatcher->sendToAdmins(
-                        new DonationExpirationNotification($food, $condition, 'admin'),
-                    );
-
-                    // 6.3 #5: Notify the donor when their donation approaches or reaches expiration.
-                    if ($food->restaurant && !$food->restaurant->is_deleted && !$food->restaurant->trashed()) {
-                        $dispatcher->send(
-                            $food->restaurant,
-                            new DonationExpirationNotification($food, $condition, 'restaurant'),
+                        // 6.6 A: Notify administrators (deduplicated per food_id + expiry_version + condition).
+                        $dispatcher->sendToAdmins(
+                            new DonationExpirationNotification($food, $condition, 'admin'),
                         );
-                    }
 
-                    // 6.2 & 6.4: On expiration, notify beneficiaries and volunteers whose active requests/deliveries were closed.
-                    if ($condition === 'expired') {
-                        if ($outcome['beneficiaries']->isNotEmpty()) {
+                        // 6.3 #5: Notify the donor when their donation approaches or reaches expiration.
+                        if ($food->restaurant && !$food->restaurant->is_deleted && !$food->restaurant->trashed()) {
                             $dispatcher->send(
-                                $outcome['beneficiaries'],
-                                new DonationExpirationNotification($food, 'expired', 'beneficiary'),
+                                $food->restaurant,
+                                new DonationExpirationNotification($food, $condition, 'restaurant'),
                             );
                         }
-                        if ($outcome['volunteers']->isNotEmpty()) {
-                            $dispatcher->send(
-                                $outcome['volunteers'],
-                                new DonationExpirationNotification($food, 'expired', 'volunteer'),
-                            );
+
+                        // 6.2 & 6.4: On expiration, notify beneficiaries and volunteers whose active requests/deliveries were closed.
+                        if ($condition === 'expired') {
+                            if ($affectedBeneficiaries->isNotEmpty()) {
+                                $dispatcher->send(
+                                    $affectedBeneficiaries->unique('id'),
+                                    new DonationExpirationNotification($food, 'expired', 'beneficiary'),
+                                );
+                            }
+                            if ($affectedVolunteers->isNotEmpty()) {
+                                $dispatcher->send(
+                                    $affectedVolunteers->unique('id'),
+                                    new DonationExpirationNotification($food, 'expired', 'volunteer'),
+                                );
+                            }
                         }
-                    }
+                    }, 3);
                 }
             });
 

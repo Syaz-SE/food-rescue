@@ -12,22 +12,28 @@ import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import ForgotPassword from "./pages/ForgotPassword";
 import Register from "./pages/Register";
-import Browse from "./pages/Browse";
-import FoodDetails from "./pages/FoodDetails";
-import MyRequests from "./pages/MyRequests";
-import RestaurantDashboard from "./pages/RestaurantDashboard";
-import VolunteerDashboard from "./pages/VolunteerDashboard";
-import AdminDashboard from "./pages/AdminDashboard";
-import AdminUsers from "./pages/AdminUsers";
-import { AdminBeneficiaries, AdminBeneficiaryDetails } from "./pages/AdminBeneficiaries";
-import { AdminDonorDetails, AdminDonorList } from "./pages/AdminDonors";
-import { AdminVolunteers, AdminVolunteerDetails } from "./pages/AdminVolunteers";
-import AdminMatching from "./pages/AdminMatching";
-import AdminFeedback from "./pages/AdminFeedback";
-import DonorRegistration, { BeneficiaryApplication, DonorApplication, VolunteerApplication } from "./pages/DonorRegistration";
-import Terms from "./pages/Terms";
-import Account from "./pages/Account";
-import Notifications from "./pages/Notifications";
+const Browse = React.lazy(() => import("./pages/Browse"));
+const FoodDetails = React.lazy(() => import("./pages/FoodDetails"));
+const MyRequests = React.lazy(() => import("./pages/MyRequests"));
+const RestaurantDashboard = React.lazy(() => import("./pages/RestaurantDashboard"));
+const VolunteerDashboard = React.lazy(() => import("./pages/VolunteerDashboard"));
+const AdminDashboard = React.lazy(() => import("./pages/AdminDashboard"));
+const AdminUsers = React.lazy(() => import("./pages/AdminUsers"));
+const AdminBeneficiaries = React.lazy(() => import("./pages/AdminBeneficiaries").then((module) => ({ default: module.AdminBeneficiaries })));
+const AdminBeneficiaryDetails = React.lazy(() => import("./pages/AdminBeneficiaries").then((module) => ({ default: module.AdminBeneficiaryDetails })));
+const AdminDonorDetails = React.lazy(() => import("./pages/AdminDonors").then((module) => ({ default: module.AdminDonorDetails })));
+const AdminDonorList = React.lazy(() => import("./pages/AdminDonors").then((module) => ({ default: module.AdminDonorList })));
+const AdminVolunteers = React.lazy(() => import("./pages/AdminVolunteers").then((module) => ({ default: module.AdminVolunteers })));
+const AdminVolunteerDetails = React.lazy(() => import("./pages/AdminVolunteers").then((module) => ({ default: module.AdminVolunteerDetails })));
+const AdminMatching = React.lazy(() => import("./pages/AdminMatching"));
+const AdminFeedback = React.lazy(() => import("./pages/AdminFeedback"));
+const DonorRegistration = React.lazy(() => import("./pages/DonorRegistration").then((module) => ({ default: module.default })));
+const BeneficiaryApplication = React.lazy(() => import("./pages/DonorRegistration").then((module) => ({ default: module.BeneficiaryApplication })));
+const DonorApplication = React.lazy(() => import("./pages/DonorRegistration").then((module) => ({ default: module.DonorApplication })));
+const VolunteerApplication = React.lazy(() => import("./pages/DonorRegistration").then((module) => ({ default: module.VolunteerApplication })));
+const Terms = React.lazy(() => import("./pages/Terms"));
+const Account = React.lazy(() => import("./pages/Account"));
+const Notifications = React.lazy(() => import("./pages/Notifications"));
 
 function App() {
   return (
@@ -36,6 +42,7 @@ function App() {
         <NotificationProvider>
           <BrowserRouter>
             <Toaster position="top-center" richColors />
+            <React.Suspense fallback={<div role="status" className="p-8 text-center">…</div>}>
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
@@ -77,6 +84,7 @@ function App() {
             <Route path="/admin/feedback" element={<Protected roles={["admin"]}><AdminFeedback /></Protected>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </React.Suspense>
           </BrowserRouter>
         </NotificationProvider>
       </AuthProvider>

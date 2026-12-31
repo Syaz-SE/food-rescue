@@ -305,9 +305,11 @@ class RequestController extends Controller
     {
         $data = $request->validate([
             'otp' => ['required', 'string', 'size:6', 'regex:/\A[0-9]{6}\z/'],
+            'received_quantity' => ['nullable', 'numeric', 'decimal:0,3', 'between:0.001,999999999.999'],
+            'final' => ['sometimes', 'boolean'],
         ]);
 
-        $result = $otpService->verifyByDonor($id, $data['otp'], $request->user(), $allocations);
+        $result = $otpService->verifyByDonor($id, $data['otp'], $request->user(), $allocations, $data['received_quantity'] ?? null, $request->boolean('final'));
         if ($result['errors'] !== null) {
             // Return 422 response directly (instead of throwing) so EnsureDonorIsActive's outer DB::transaction commits the attempt counter.
             $firstMessage = collect($result['errors'])->flatten()->first() ?? 'Invalid handover OTP.';
@@ -394,6 +396,7 @@ class RequestController extends Controller
         $benefit = $this->changeModel($id, function (Food $food, FoodRequest $benefit) use ($request, &$conflictOpened) {
             abort_unless($food->user_id === $request->user()->id, 403, 'Not your listing');
             abort_unless(in_array($benefit->status, FoodRequest::RESERVED, true), 409, 'Only reserved requests can confirm handoff.');
+            abort_if($benefit->donor_confirmed_at || $food->expirationCondition(now()) === 'expired', 409, 'Already confirmed or expired.');
             $updates = [
                 'donor_confirmed_at' => now(),
                 'donor_confirmed_by' => $request->user()->id,
@@ -437,6 +440,8 @@ class RequestController extends Controller
                 || $benefit->beneficiary_id === $user->id
                 || $benefit->delivery?->volunteer_id === $user->id;
             abort_unless($involved, 403);
+            abort_unless(in_array($benefit->status, FoodRequest::RESERVED, true),
+                409, 'Only active reservations can be reported.');
             $benefit->update([
                 'conflict_status' => 'open',
                 'conflict_resolution_reason' => $data['reason'] ?? $benefit->conflict_resolution_reason,
@@ -466,52 +471,24 @@ class RequestController extends Controller
         return new RequestResource($benefit);
     }
 
-    public function receive(Request $request, int $id, FoodAllocations $allocations)
+    public function receive(Request $request, int $id, FoodAllocations $allocations, HandoverOtpService $otpService)
     {
+        $benefit = FoodRequest::with('delivery')->findOrFail($id);
+        abort_unless($benefit->beneficiary_id === $request->user()->id, 403);
+        abort_unless($benefit->type === 'delivery' && $benefit->delivery && $benefit->volunteer_confirmed_delivery_at,
+            409, 'Show the handover code to the donor or assigned volunteer.');
         $data = $request->validate([
+            'otp' => ['required', 'string', 'regex:/\A[0-9]{6}\z/'],
             'received_quantity' => ['nullable', 'numeric', 'decimal:0,3', 'between:0.001,999999999.999'],
             'final' => ['sometimes', 'boolean'],
         ]);
-
-        $wasCompleted = false;
-        $benefit = $this->changeModel($id, function (Food $food, FoodRequest $benefit) use ($request, $data, $allocations, &$wasCompleted) {
-            abort_unless($benefit->beneficiary_id === $request->user()->id, 403);
-            $canConfirmDelivery = $benefit->type === 'delivery'
-                && $benefit->status === 'in_progress'
-                && $benefit->volunteer_confirmed_delivery_at !== null;
-            abort_unless($benefit->type === 'pickup' || $canConfirmDelivery, 409, 'The assigned volunteer confirms delivery.');
-            $received = isset($data['received_quantity']) ? (float) $data['received_quantity'] : null;
-            $wasCompleted = $benefit->status === 'completed';
-            if ($wasCompleted && ($received === null || $received === (float) $benefit->received_quantity)) {
-                return;
-            }
-            $allocations->receive($food, $benefit, $received, $request->boolean('final'));
-        });
-
-        $benefit->load(self::RELATIONS);
-        if (!$wasCompleted && $benefit->status === 'completed') {
-            $dispatcher = app(NotificationDispatcher::class);
-            $stage = $benefit->type === 'pickup' ? 'self_pickup_completed' : 'completed';
-            $targets = [
-                ['user' => $benefit->food?->restaurant, 'role' => 'restaurant'],
-                ['user' => $benefit->beneficiary, 'role' => 'beneficiary'],
-            ];
-            if ($benefit->type === 'delivery' && $benefit->delivery?->volunteer) {
-                $targets[] = ['user' => $benefit->delivery->volunteer, 'role' => 'volunteer'];
-            }
-            foreach ($targets as $target) {
-                $dispatcher->send(
-                    $target['user'],
-                    new DeliveryStageNotification($benefit, $stage, $target['role'], $benefit->delivery),
-                    dedupeKey: "delivery_stage:{$benefit->id}:completed:{$target['role']}",
-                    eventType: $stage,
-                    subjectType: 'food_request',
-                    subjectId: $benefit->id,
-                );
-            }
+        $result = $otpService->verifyDeliveryReceipt($benefit->delivery->id, $data['otp'], $request->user(),
+            $allocations, $data['received_quantity'] ?? null, $request->boolean('final'));
+        if ($result['errors']) {
+            return response()->json(['message' => $result['errors']['otp'][0], 'errors' => $result['errors']], 422);
         }
 
-        return new RequestResource($benefit);
+        return new RequestResource($benefit->fresh(self::RELATIONS));
     }
 
     private function changeModel(int $id, callable $apply): FoodRequest

@@ -40,6 +40,8 @@ vi.mock("../../resources/js/context/AuthContext", () => ({
 import { LangProvider } from "../../resources/js/context/LangContext";
 import { NotificationProvider } from "../../resources/js/context/NotificationContext";
 import NotificationBell from "../../resources/js/components/NotificationBell";
+import { Protected } from "../../resources/js/components/Protected";
+import ReceiptForm from "../../resources/js/components/ReceiptForm";
 import Notifications from "../../resources/js/pages/Notifications";
 
 function createFakeEchoHarness() {
@@ -58,6 +60,7 @@ function createFakeEchoHarness() {
       private: vi.fn((channel) => {
         subscribedChannel = channel;
         return {
+          subscribed: (cb) => cb(),
           notification: vi.fn((cb) => {
             notificationCallback = cb;
           }),
@@ -194,7 +197,7 @@ describe("IKRAM Real-Time Notification System (Frontend)", () => {
       </LangProvider>
     );
 
-    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
 
     const liveEvent = {
       id: "rt-999",
@@ -314,6 +317,77 @@ describe("IKRAM Real-Time Notification System (Frontend)", () => {
     });
 
     expect(screen.getByTestId("notif-item-rt-live-history")).toBeInTheDocument();
+  });
+
+  it("revalidates the active session on suspension without trusting delayed frames", async () => {
+    mockGet.mockResolvedValue({ data: { notifications: [], unread_count: 0 } });
+    const echo = createFakeEchoHarness();
+    render(<LangProvider><NotificationProvider echoFactory={echo.echoFactory}>
+      <MemoryRouter><NotificationBell /></MemoryRouter>
+    </NotificationProvider></LangProvider>);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    await act(async () => echo.emitNotification({ id: "paused", data: { type: "account_suspended" } }));
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    localStorage.removeItem("token");
+    act(() => echo.emitNotification({ id: "late", data: { type: "account_suspended" } }));
+    expect(mockGet).toHaveBeenCalledTimes(3);
+  });
+
+  it("discards late frames and old unread state when switching accounts", async () => {
+    mockGet.mockResolvedValue({ data: { notifications: [], unread_count: 0 } });
+    const first = createFakeEchoHarness();
+    const second = createFakeEchoHarness();
+    const view = (harness) => (
+      <LangProvider><NotificationProvider echoFactory={harness.echoFactory}>
+        <MemoryRouter><NotificationBell /></MemoryRouter>
+      </NotificationProvider></LangProvider>
+    );
+    const { rerender } = render(view(first));
+    await waitFor(() => expect(first.getChannel()).toBe("App.Models.User.42"));
+    act(() => first.emitNotification(makeSampleNotifications()[0]));
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+    mockUser = { id: 55, role: "volunteer" };
+    rerender(view(second));
+    await waitFor(() => expect(second.getChannel()).toBe("App.Models.User.55"));
+    expect(first.leave).toHaveBeenCalledWith("App.Models.User.42");
+    expect(first.disconnect).toHaveBeenCalled();
+    act(() => first.emitNotification({ id: "late", title_en: "Previous user" }));
+    expect(screen.queryByTestId("notifications-badge")).not.toBeInTheDocument();
+    act(() => second.emitNotification({ id: "current", title_en: "Current user" }));
+    expect(screen.getByTestId("notifications-badge")).toHaveTextContent("1");
+  });
+
+  it.each([
+    [null, "login"],
+    [{ role: "restaurant" }, "wrong role"],
+    [{ role: "volunteer", needs_terms_acceptance: true }, "terms"],
+    [{ role: "volunteer" }, "delivery"],
+  ])("enforces protected routes for %j", (person, expected) => {
+    mockUser = person;
+    render(<MemoryRouter initialEntries={["/task"]}><Routes>
+      <Route path="/task" element={<Protected roles={["volunteer"]}>delivery</Protected>} />
+      <Route path="/" element="wrong role" />
+      <Route path="/terms" element="terms" />
+      <Route path="/login" element="login" />
+    </Routes></MemoryRouter>);
+    expect(screen.getByText(expected)).toBeInTheDocument();
+  });
+
+  it("prevents repeated submission while confirming a partial receipt", async () => {
+    let finish;
+    const save = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    render(<LangProvider><ReceiptForm action="Receive" onSave={save}
+      benefit={{ unit: "meal", requested_quantity: 4, received_quantity: 1 }} /></LangProvider>);
+    const field = screen.getByRole("spinbutton");
+    fireEvent.change(field, { target: { value: "2" } });
+    const button = screen.getByRole("button");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith({ received_quantity: "2", final: false });
+    expect(button).toBeDisabled();
+    await act(async () => finish());
+    expect(button).toBeEnabled();
   });
 
   it("shows admin category filter exclusively for administrators", async () => {

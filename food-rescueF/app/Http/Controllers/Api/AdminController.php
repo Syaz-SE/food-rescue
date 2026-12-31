@@ -23,12 +23,21 @@ class AdminController extends Controller
         $totalBeneficiaries = User::where('role', '=', 'beneficiary')->where('is_deleted', '=', false)->count();
         $totalVolunteers = User::where('role', '=', 'volunteer')->where('is_deleted', '=', false)->count();
         $activeListings = Food::requestable(now())->count();
-        $mealsSaved = (int) Food::where('unit', 'meal')->sum('received_quantity');
+        $mealsSaved = 0;
+        $expired = 0;
+        $at = now();
+        foreach (Food::select('original_quantity', 'received_quantity', 'cancelled_quantity', 'meal_equivalent', 'unit', 'status', 'expiry_datetime')->cursor() as $food) {
+            $mealsSaved += $food->equivalentMeals($food->received_quantity) ?? 0;
+            if ($food->currentStatus($at) === 'expired') {
+                $expired += $food->equivalentMeals($food->original_quantity - $food->received_quantity - $food->cancelled_quantity) ?? 0;
+            }
+        }
+        $mealsSaved = round($mealsSaved, 3);
         $activeDeliveries = Delivery::whereIn('status', Delivery::ACTIVE_STATUSES)->count();
         $totalRequests = FoodRequest::count();
         $completedRequests = FoodRequest::where('status', '=', 'completed')->count();
         $successRate = $totalRequests > 0 ? round($completedRequests / $totalRequests * 100, 1) : 0.0;
-        $wasteReduction = round(min(100, $mealsSaved * 1.8), 1);
+        $wasteReduction = $mealsSaved + $expired > 0 ? round(100 * $mealsSaved / ($mealsSaved + $expired), 1) : 0;
 
         return response()->json([
             'total_users' => $totalUsers,
@@ -36,7 +45,8 @@ class AdminController extends Controller
             'total_beneficiaries' => $totalBeneficiaries,
             'total_volunteers' => $totalVolunteers,
             'active_listings' => $activeListings,
-            'meals_saved' => $mealsSaved,
+            'meals_saved' => (int) Food::where('unit', 'meal')->sum('received_quantity'),
+            'rescued_meal_equivalents' => $mealsSaved,
             'active_deliveries' => $activeDeliveries,
             'success_rate' => $successRate,
             'waste_reduction_rate' => $wasteReduction,
@@ -79,33 +89,32 @@ class AdminController extends Controller
 
     public function deliveries()
     {
-        $items = Delivery::with(['request.food.restaurant', 'request.beneficiary', 'volunteer'])->latest()->get();
+        $items = Delivery::with(['request.food.restaurant', 'request.beneficiary', 'request.delivery.volunteer', 'volunteer'])->latest()->get();
         return DeliveryResource::collection($items);
     }
 
     public function analytics()
     {
-        // Prefer real rows from system_analytics if present, else compute synthetic.
-        $rows = SystemAnalytic::orderBy('date', 'asc')->get();
-        if ($rows->count() > 0) {
-            return response()->json($rows);
-        }
-
-        $today = Carbon::today();
-        $totalCompleted = Food::where('status', '=', 'completed')->count();
-        $totalActive = Delivery::whereIn('status', Delivery::ACTIVE_STATUSES)->count();
+        $start = Carbon::today()->subDays(6);
+        $snapshots = SystemAnalytic::where('date', '>=', $start)->get()
+            ->keyBy(fn (SystemAnalytic $row) => $row->date->toDateString());
+        $meals = FoodRequest::where('status', 'completed')->where('unit', 'meal')
+            ->where('beneficiary_confirmed_at', '>=', $start)
+            ->selectRaw('DATE(beneficiary_confirmed_at) as day, SUM(received_quantity) as meals')
+            ->groupBy('day')->pluck('meals', 'day');
 
         $series = [];
-        for ($i = 6; $i >= 0; $i--) {
-            $d = $today->copy()->subDays($i);
-            $series[] = [
-                'date' => $d->toDateString(),
-                'meals_saved' => intval($totalCompleted / 7) + ($i % 3),
-                'active_deliveries' => max(0, $totalActive - $i),
-                'success_rate' => 88.0 + ($i * 1.2),
-                'waste_reduction_rate' => 60.0 + ($i * 2.5),
+        for ($offset = 0; $offset < 7; $offset++) {
+            $date = $start->copy()->addDays($offset)->toDateString();
+            $series[] = $snapshots->get($date) ?? [
+                'date' => $date,
+                'meals_saved' => (int) $meals->get($date, 0),
+                'active_deliveries' => null,
+                'success_rate' => null,
+                'waste_reduction_rate' => null,
             ];
         }
+
         return response()->json($series);
     }
 }

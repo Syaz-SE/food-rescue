@@ -74,6 +74,30 @@ abstract class TestCase extends BaseTestCase
         return $this->json($method, '/api'.$path, $data, $headers);
     }
 
+    protected function receiptCode(int $requestId, string $stage): string
+    {
+        $otp = \App\Models\HandoverOtp::where('request_id', $requestId)->where('stage', $stage)
+            ->whereNull('verified_at')->latest('id')->firstOrFail();
+
+        return \Illuminate\Support\Facades\Crypt::decryptString($otp->code_encrypted);
+    }
+
+    protected function verifyDeliveryStage(int $deliveryId, string $token, string $status, array $payload = []): TestResponse
+    {
+        $requestId = \App\Models\Delivery::findOrFail($deliveryId)->request_id;
+        if ($status === 'picked_up') {
+            $donor = \App\Models\FoodRequest::findOrFail($requestId)->food->restaurant;
+            $otp = $this->requested('GET', "/requests/$requestId/donor-pickup-otp", [], $donor->createToken('test')->plainTextToken)->assertOk()->json('code');
+
+            return $this->requested('POST', "/deliveries/$deliveryId/confirm-pickup-otp", compact('otp'), $token);
+        }
+
+        $recipient = \App\Models\FoodRequest::findOrFail($requestId)->beneficiary;
+        $otp = $this->requested('GET', "/requests/$requestId/handover-otp", [], $recipient->createToken('test')->plainTextToken)->assertOk()->json('code');
+
+        return $this->requested('POST', "/deliveries/$deliveryId/confirm-delivery-otp", $payload + compact('otp'), $token);
+    }
+
     protected function login(string $email, string $password): TestResponse
     {
         return $this->requested('POST', '/auth/login', compact('email', 'password'));

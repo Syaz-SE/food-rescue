@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Bell,
@@ -25,6 +25,7 @@ export default function Notifications() {
   const {
     unreadCount,
     lastReceived,
+    syncVersion,
     markRead,
     markAllRead,
     clearNewArrival,
@@ -42,13 +43,18 @@ export default function Notifications() {
     clearNewArrival();
   }, [clearNewArrival]);
 
-  const loadPage = useCallback(async () => {
-    setLoading(true);
+  const pending = useRef(null);
+  const loadPage = useCallback(async (silent = false) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    if (!silent) setLoading(true);
     setError(false);
     try {
       const params = { filter, page, per_page: 15 };
       if (category) params.category = category;
-      const { data } = await api.get("/notifications", { params });
+      const { data } = await api.get("/notifications", { params, signal: controller.signal });
+      if (controller.signal.aborted) return;
       const normalized = (data.notifications || []).map(normalizeNotification).filter(Boolean);
       setItems(normalized);
       setMeta({
@@ -57,19 +63,27 @@ export default function Notifications() {
         total: Number(data.total ?? normalized.length),
       });
     } catch {
-      setError(true);
+      if (!controller.signal.aborted) setError(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [filter, category, page]);
 
   useEffect(() => {
     loadPage();
+    return () => pending.current?.abort();
   }, [loadPage]);
 
+  useEffect(() => {
+    if (syncVersion > 1) loadPage(true);
+  }, [syncVersion]);
+
+  const inserted = useRef(null);
   // Insert real-time notifications live onto page 1 when viewing all or unread
   useEffect(() => {
-    if (!lastReceived || page !== 1 || filter === "read") return;
+    if (!lastReceived || inserted.current === lastReceived.id) return;
+    inserted.current = lastReceived.id;
+    if (page !== 1 || filter === "read") return;
     if (category && lastReceived.category !== category) return;
     setItems((prev) => {
       if (prev.some((n) => n.id === lastReceived.id)) return prev;
@@ -80,7 +94,7 @@ export default function Notifications() {
 
   const handleMarkRead = async (item) => {
     if (item.read_at) return;
-    await markRead(item.id);
+    if (!await markRead(item.id)) return setError(true);
     const nowIso = new Date().toISOString();
     if (filter === "unread") {
       setItems((prev) => prev.filter((n) => n.id !== item.id));
@@ -100,7 +114,7 @@ export default function Notifications() {
   };
 
   const handleMarkAll = async () => {
-    await markAllRead();
+    if (!await markAllRead()) return setError(true);
     const nowIso = new Date().toISOString();
     if (filter === "unread") {
       setItems([]);
@@ -124,7 +138,7 @@ export default function Notifications() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={loadPage}
+                onClick={() => loadPage()}
                 className="ikram-btn-secondary px-3.5 py-2 text-xs sm:text-sm"
                 data-testid="notif-page-refresh"
               >
@@ -207,7 +221,7 @@ export default function Notifications() {
         ) : error ? (
           <div className="ikram-card p-6 text-center space-y-3" data-testid="notif-page-error">
             <p className="text-sm text-status-danger">{t("notif_load_error")}</p>
-            <button type="button" onClick={loadPage} className="ikram-btn-secondary px-4 py-2 text-sm">
+            <button type="button" onClick={() => loadPage()} className="ikram-btn-secondary px-4 py-2 text-sm">
               {t("donor_retry")}
             </button>
           </div>

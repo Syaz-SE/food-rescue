@@ -573,9 +573,13 @@ function RestaurantOperations({ tab, orgAddress, onAccessDenied, onFormOpenChang
       toast.error(t("handover_otp_6_digits"));
       return;
     }
+    const fields = new FormData(e.currentTarget);
+    const receipt = fields.has("received_quantity")
+      ? { received_quantity: fields.get("received_quantity"), final: fields.has("final") }
+      : {};
     setVerifyingOtpId(requestId);
     try {
-      await api.post(`/requests/${requestId}/confirm-handover-otp`, { otp });
+      await api.post(`/requests/${requestId}/confirm-handover-otp`, { otp, ...receipt });
       setOtpInputs((prev) => ({ ...prev, [requestId]: "" }));
       toast.success(t("handover_confirmed_success"));
       load();
@@ -833,6 +837,7 @@ function RestaurantOperations({ tab, orgAddress, onAccessDenied, onFormOpenChang
                               <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-ikram-earth">
                                 <span>{t("donor_remaining_short")}: <strong className="text-ikram-deep">{formatNum(rem)}</strong></span>
                                 <span>{t("donor_reserved_short")}: <strong className="text-status-warning">{formatNum(resv)}</strong></span>
+                                {Number(f.cancelled_quantity) > 0 && <span>{t("donation_cancelled_quantity")}: <strong>{formatNum(f.cancelled_quantity)}</strong></span>}
                                 <span>{t("donation_collected_quantity")}: <strong className="text-ikram-olive">{formatNum(col)}</strong></span>
                                 <span>{t("donor_received_short")}: <strong className="text-status-success">{formatNum(rec)}</strong></span>
                               </div>
@@ -1095,6 +1100,16 @@ function RestaurantOperations({ tab, orgAddress, onAccessDenied, onFormOpenChang
                           className="ikram-input w-32 px-3 py-1.5 text-sm font-mono tracking-widest text-center"
                           data-testid={`handover-otp-input-${r.id}`}
                         />
+                        {r.type === "pickup" && r.requested_quantity != null && (
+                          <>
+                            <label>{t("receive_total")} · {t("donation_unit_" + r.unit)}
+                              <input className="ikram-input w-24" type="number" name="received_quantity" required
+                                min={(Number(r.received_quantity ?? 0) + (r.unit === "meal" ? 1 : 0.001)).toFixed(3)}
+                                max={r.requested_quantity} step={r.unit === "meal" ? 1 : 0.001} defaultValue={r.requested_quantity} />
+                            </label>
+                            <label><input type="checkbox" name="final" /> {t("receive_and_close")}</label>
+                          </>
+                        )}
                         <button
                           type="submit"
                           disabled={verifyingOtpId === r.id}

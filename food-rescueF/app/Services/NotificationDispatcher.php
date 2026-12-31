@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
-use Illuminate\Broadcasting\BroadcastException;
+use Illuminate\Support\Str;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -70,27 +70,37 @@ class NotificationDispatcher
             return 0;
         }
 
-        if ($dedupeKey !== null && !$this->claimEvent($dedupeKey, $eventType, $subjectType, $subjectId, $meta)) {
-            return 0;
-        }
-
-        $sent = 0;
-        foreach ($recipients as $user) {
-            try {
-                $user->notify(clone $notification);
-                $sent++;
-            } catch (BroadcastException $exception) {
-                // On sync queues, database persistence executes before broadcast; never break an HTTP workflow if Reverb is temporarily offline.
-                Log::warning('Real-time notification broadcast failed; database notification preserved.', [
-                    'notification' => $notification::class,
-                    'user_id' => $user->id,
-                    'message' => $exception->getMessage(),
-                ]);
-                $sent++;
+        return DB::transaction(function () use ($recipients, $notification, $dedupeKey, $eventType, $subjectType, $subjectId, $meta) {
+            if ($dedupeKey !== null && !$this->claimEvent($dedupeKey, $eventType, $subjectType, $subjectId, $meta)) {
+                return 0;
             }
-        }
 
-        return $sent;
+            foreach ($recipients as $user) {
+                // Persist first, atomically with the event key. A delayed worker must not
+                // make an unread notification disappear from the API.
+                $message = clone $notification;
+                $message->id = (string) Str::uuid();
+                $user->notifyNow($message, ['database']);
+                if (!in_array('broadcast', $message->via($user), true)) {
+                    continue;
+                }
+
+                DB::afterCommit(function () use ($user, $message) {
+                    try {
+                        // Laravel queues BroadcastNotificationCreated on the configured queue.
+                        $user->notifyNow($message, ['broadcast']);
+                    } catch (\Throwable $exception) {
+                        Log::warning('Notification persisted but broadcast dispatch failed.', [
+                            'notification' => $message::class,
+                            'user_id' => $user->id,
+                            'exception_type' => $exception::class,
+                        ]);
+                    }
+                });
+            }
+
+            return $recipients->count();
+        });
     }
 
     /**

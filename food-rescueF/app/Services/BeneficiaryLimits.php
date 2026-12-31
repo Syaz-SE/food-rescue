@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Beneficiary;
 use App\Models\FoodRequest;
-use App\Support\DonationQuantity;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,10 +15,10 @@ class BeneficiaryLimits
         return DB::table('beneficiary_daily_limits')->orderBy('beneficiary_type')->pluck('daily_limit', 'beneficiary_type')->all();
     }
 
-    public function describe(?Beneficiary $profile): array
+    public function describe(?Beneficiary $profile, ?array $defaults = null): array
     {
         $type = $profile?->beneficiary_type ?? Beneficiary::INDIVIDUAL;
-        $default = $this->defaults()[$type] ?? null;
+        $default = ($defaults ?? $this->defaults())[$type] ?? null;
 
         return [
             'beneficiary_type' => $type,
@@ -54,7 +53,8 @@ class BeneficiaryLimits
             ->where('beneficiary_id', $userId)
             ->where('created_at', '>=', $start)
             ->where('created_at', '<', $start->copy()->addDay())
-            ->get(['status', 'unit', 'requested_quantity', 'received_quantity']);
+            ->with('food:id,unit,meal_equivalent,original_quantity')
+            ->get(['food_id', 'status', 'unit', 'requested_quantity', 'received_quantity']);
 
         $total = 0.0;
         foreach ($rows as $row) {
@@ -64,8 +64,7 @@ class BeneficiaryLimits
             if ($qty <= 0) {
                 continue;
             }
-            $eq = DonationQuantity::mealEquivalent($qty, $row->unit);
-            $total += $eq ?? $qty;
+            $total += $row->food?->equivalentMeals($qty) ?? 0;
         }
 
         return round($total, 3);
@@ -91,17 +90,23 @@ class BeneficiaryLimits
 
     public function consumedToday(int $userId, ?Carbon $at = null): float
     {
+        return (float) ($this->consumptionByUser([$userId], $at)[$userId] ?? 0);
+    }
+
+    public function consumptionByUser(array $userIds, ?Carbon $at = null): array
+    {
         $start = ($at ?? now())->copy()->utc()->startOfDay();
 
-        return (float) FoodRequest::query()
-            ->where('beneficiary_id', $userId)
+        return FoodRequest::query()
+            ->select('beneficiary_id')
+            ->whereIn('beneficiary_id', $userIds)
             ->where('requests.unit', 'meal')
             ->where('requests.created_at', '>=', $start)
             ->where('requests.created_at', '<', $start->copy()->addDay())
             ->selectRaw("COALESCE(SUM(CASE
                 WHEN requests.status IN ('pending','accepted','in_progress')
                 THEN requests.requested_quantity ELSE COALESCE(requests.received_quantity, 0) END), 0) AS used")
-            ->value('used');
+            ->groupBy('beneficiary_id')->pluck('used', 'beneficiary_id')->all();
     }
 
     public function audit(string $type, ?int $beneficiaryId, ?int $old, ?int $new, int $actorId): void

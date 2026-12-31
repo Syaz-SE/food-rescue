@@ -76,13 +76,16 @@ class BenefitAndDonationMonitoringTest extends TestCase
         $this->requested('PATCH', "/requests/$other/cancel", [], $second)->assertOk();
         $this->requested('GET', $path, [], $admin)->assertOk()->assertJsonPath('remaining_quantity', '2.000');
 
-        for ($attempt = 0; $attempt < 2; $attempt++) {
-            $this->requested('PATCH', "/requests/$reservation/receive", ['received_quantity' => 1], $first)
-                ->assertOk()->assertJsonPath('status', 'accepted')->assertJsonPath('received_quantity', '1.000');
-        }
+        $this->requested('PATCH', "/requests/$reservation/receive", ['received_quantity' => 1], $first)->assertConflict();
+        $code = $this->receiptCode($reservation, 'donor_handover');
+        $partial = ['otp' => $code, 'received_quantity' => 1];
+        $this->requested('POST', "/requests/$reservation/confirm-handover-otp", $partial, $donorToken)
+            ->assertOk()->assertJsonPath('status', 'accepted')->assertJsonPath('received_quantity', '1.000');
+        $this->requested('POST', "/requests/$reservation/confirm-handover-otp", $partial, $donorToken)->assertUnprocessable();
         $this->requested('GET', $path, [], $admin)->assertOk()->assertJsonPath('status', 'partially_received')
             ->assertJsonPath('received_quantity', '1.000')->assertJsonPath('reserved_quantity', '2.000');
-        $this->requested('PATCH', "/requests/$reservation/receive", ['received_quantity' => 2, 'final' => true], $first)
+        $code = $this->requested('GET', "/requests/$reservation/handover-otp", [], $first)->assertOk()->json('code');
+        $this->requested('POST', "/requests/$reservation/confirm-handover-otp", ['otp' => $code, 'received_quantity' => 2, 'final' => true], $donorToken)
             ->assertOk()->assertJsonPath('status', 'completed');
         $this->requested('GET', $path, [], $admin)->assertOk()->assertJsonPath('remaining_quantity', '3.000');
         $last = $this->requestMeals($food, 3, $second, 'delivery')->assertCreated()->json('id');
@@ -90,10 +93,10 @@ class BenefitAndDonationMonitoringTest extends TestCase
         $volunteer = $this->token($this->user('volunteer', 'volunteer@example.test'));
         $delivery = $this->requested('POST', "/deliveries/$last/accept", [], $volunteer)->assertCreated()->json('id');
         $this->requested('PATCH', "/deliveries/$delivery/status", ['status' => 'delivered'], $volunteer)->assertConflict();
-        $this->requested('PATCH', "/deliveries/$delivery/status", ['status' => 'picked_up'], $volunteer)->assertOk();
-        $this->requested('PATCH', "/deliveries/$delivery/status", ['status' => 'delivered', 'received_quantity' => 1], $volunteer)
+        $this->verifyDeliveryStage($delivery, $volunteer, 'picked_up')->assertOk();
+        $this->verifyDeliveryStage($delivery, $volunteer, 'delivered', ['received_quantity' => 1])
             ->assertOk()->assertJsonPath('status', 'picked_up');
-        $this->requested('PATCH', "/deliveries/$delivery/status", ['status' => 'delivered'], $volunteer)->assertOk();
+        $this->verifyDeliveryStage($delivery, $volunteer, 'delivered')->assertOk();
         $this->requested('GET', $path, [], $admin)->assertOk()->assertJsonPath('status', 'completed')->assertJsonPath('received_quantity', '5.000');
         $this->requested('GET', "/admin/requests/$last", [], $admin)->assertOk()->assertJsonPath('requested_meals', '3.000')
             ->assertJsonPath('delivery_id', $delivery)->assertJsonPath('delivery_status', 'delivered')->assertJsonPath('donation.id', $food->id);
@@ -158,6 +161,97 @@ class BenefitAndDonationMonitoringTest extends TestCase
         $this->artisan('donations:monitor-expiration')->assertSuccessful();
         $this->artisan('donations:monitor-expiration')->assertSuccessful();
         $this->assertDatabaseCount('donation_expiration_events', 6);
+        $this->travelBack();
+    }
+
+    public function test_partial_cancellation_preserves_original_and_keeps_released_stock_separate(): void
+    {
+        [$admin, $donor, $donorToken] = $this->accounts();
+        $ben = $this->token($this->user());
+        $food = $this->food($donor, 'Partial');
+        $id = $this->requestMeals($food, 3, $ben)->assertCreated()->json('id');
+        $this->requested('POST', "/admin/requests/$id/resolve-conflict", [
+            'resolved_status' => 'completed', 'reason' => 'No reservation yet',
+        ], $admin)->assertConflict();
+        $this->requested('PATCH', "/requests/$id/accept", [], $donorToken)->assertOk();
+        $this->requested('POST', "/admin/foods/{$food->id}/cancel", [
+            'scope' => 'available_only', 'reason' => 'Unreserved food withdrawn',
+        ], $admin)->assertOk()->assertJsonPath('food.original_quantity', '5.000')
+            ->assertJsonPath('food.cancelled_quantity', '2.000');
+        $this->requested('PATCH', "/requests/$id/cancel", [], $ben)->assertOk();
+        $ledger = $food->refresh()->quantityLedger();
+        $this->assertSame(2.0, $ledger['cancelled']);
+        $this->assertSame(3.0, $ledger['available']);
+        $this->assertTrue($ledger['is_balanced']);
+    }
+
+    public function test_report_respects_donor_estimates_and_separates_units(): void
+    {
+        [$admin, $donor] = $this->accounts();
+        $this->food($donor, 'Meals');
+        $food = $donor->foods()->create([
+            'title' => 'Raw', 'description' => 'Rice', 'quantity' => '3 kg', 'location' => 'Gate',
+            'meal_equivalent' => 7, 'status' => 'completed',
+        ]);
+        $this->assertSame(3.5, $food->equivalentMeals(1.5));
+        $this->requested('GET', '/admin/stats/comprehensive', [], $admin)
+            ->assertOk()->assertJsonPath('quantities.by_unit.kg.original_quantity', 3)
+            ->assertJsonPath('quantities.by_unit.meal.original_quantity', 5)
+            ->assertJsonMissingPath('quantities.original_quantity')
+            ->assertJsonPath('rescued_vs_expired.rescued_meals', 7);
+    }
+
+    public function test_delivery_receipt_requires_fresh_code_for_each_partial_delivery(): void
+    {
+        [, $donor, $donorToken] = $this->accounts();
+        $ben = $this->token($this->user());
+        $vol = $this->token($this->user('volunteer', 'driver@example.test'));
+        $food = $this->food($donor, 'Partial delivery', now()->addHours(2));
+        $id = $this->requestMeals($food, 4, $ben, 'delivery')->assertCreated()->json('id');
+        $this->requested('PATCH', "/requests/$id/accept", [], $donorToken)->assertOk();
+        $d = $this->requested('POST', "/deliveries/$id/accept", [], $vol)->assertCreated()->json('id');
+        $this->verifyDeliveryStage($d, $vol, 'picked_up')->assertOk();
+        $endpoint = "/deliveries/$d/confirm-delivery-otp";
+        $otp = $this->receiptCode($id, 'beneficiary_delivery');
+        \App\Models\HandoverOtp::where('request_id', $id)->where('stage', 'beneficiary_delivery')
+            ->update(['expires_at' => now()]);
+        $this->requested('POST', $endpoint, compact('otp'), $vol)->assertUnprocessable();
+        $otp = $this->requested('GET', "/requests/$id/handover-otp", [], $ben)->assertOk()->json('code');
+        $partial = ['otp' => $otp, 'received_quantity' => 2];
+        $this->requested('POST', $endpoint, $partial + ['final' => true], $vol)->assertConflict();
+        $this->requested('POST', $endpoint, $partial, $vol)->assertOk()->assertJsonPath('status', 'picked_up');
+        $this->requested('POST', $endpoint, $partial, $vol)->assertUnprocessable();
+        $this->assertSame(2.0, $food->refresh()->quantityLedger()['picked_up']);
+        $this->assertSame('1.000', $food->remaining_quantity);
+        $this->verifyDeliveryStage($d, $vol, 'delivered')->assertOk()->assertJsonPath('status', 'delivered');
+        $this->assertSame('4.000', $food->refresh()->received_quantity);
+        $this->assertSame('4.000', $food->collected_quantity);
+        $this->assertSame('1.000', $food->remaining_quantity);
+        $this->assertTrue($food->quantityLedger()['is_balanced']);
+    }
+
+    public function test_expiry_during_delivery_closes_the_task_without_returning_collected_food_to_stock(): void
+    {
+        [, $donor, $donorToken] = $this->accounts();
+        $ben = $this->token($this->user());
+        $vol = $this->token($this->user('volunteer', 'driver@example.test'));
+        $food = $this->food($donor, 'Expiry', now()->addHour());
+        $id = $this->requestMeals($food, 5, $ben, 'delivery')->assertCreated()->json('id');
+        $this->requested('PATCH', "/requests/$id/accept", [], $donorToken)->assertOk();
+        $d = $this->requested('POST', "/deliveries/$id/accept", [], $vol)->assertCreated()->json('id');
+        $this->requested('PATCH', "/deliveries/$d/status", ['status' => 'picked_up'], $vol)->assertConflict();
+        $this->verifyDeliveryStage($d, $vol, 'picked_up')->assertOk();
+        $this->requested('PATCH', "/deliveries/$d/status", ['status' => 'delivered'], $vol)->assertConflict();
+        $otp = $this->receiptCode($id, 'beneficiary_delivery');
+        $this->travel(2)->hours();
+        $this->requested('POST', "/deliveries/$d/confirm-delivery-otp", compact('otp'), $vol)->assertConflict();
+        $this->artisan('donations:monitor-expiration')->assertSuccessful();
+        $this->artisan('donations:monitor-expiration')->assertSuccessful();
+        $this->assertSame('expired', $food->refresh()->currentStatus(now()));
+        $this->assertSame('5.000', $food->cancelled_quantity);
+        $this->assertSame('0.000', $food->remaining_quantity);
+        $this->assertTrue($food->quantityLedger()['is_balanced']);
+        $this->assertDatabaseHas('deliveries', ['id' => $d, 'status' => 'cancelled']);
         $this->travelBack();
     }
 

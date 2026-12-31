@@ -10,7 +10,6 @@ use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\MatchingRecommendation;
 use App\Models\User;
-use App\Support\DonationQuantity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -62,25 +61,32 @@ class AdminReportController extends Controller
             }
             $deliveredQty = (float) ($food->received_quantity ?? 0);
             if ($deliveredQty > 0) {
-                $rescuedMeals += DonationQuantity::mealEquivalent($deliveredQty, $food->unit) ?? $deliveredQty;
+                $rescuedMeals += $food->equivalentMeals($deliveredQty) ?? 0;
             }
             if ($effective === 'expired') {
-                $unrescuedQty = max(0.0, (float) ($food->original_quantity ?? 0) - $deliveredQty);
+                $unrescuedQty = max(0.0, (float) ($food->original_quantity ?? 0) - $deliveredQty - (float) $food->cancelled_quantity);
                 if ($unrescuedQty > 0) {
-                    $expiredMeals += DonationQuantity::mealEquivalent($unrescuedQty, $food->unit) ?? $unrescuedQty;
+                    $expiredMeals += $food->equivalentMeals($unrescuedQty) ?? 0;
                 }
             }
         }
 
-        $openFoods = $foods->filter(fn (Food $f) => in_array($f->currentStatus($now), Food::OPEN, true));
+        $totalsByUnit = $foods->whereNotNull('unit')->groupBy('unit')->map(function ($group) use ($now) {
+            $open = $group->filter(fn (Food $food) => in_array($food->currentStatus($now), Food::OPEN, true));
+
+            return [
+                'original_quantity' => round($group->sum('original_quantity'), 3),
+                'remaining_quantity' => round($open->sum('remaining_quantity'), 3),
+                'reserved_quantity' => round($group->sum('reserved_quantity'), 3),
+                'collected_quantity' => round($group->sum('collected_quantity'), 3),
+                'delivered_quantity' => round($group->sum('received_quantity'), 3),
+                'cancelled_quantity' => round($group->sum('cancelled_quantity'), 3),
+            ];
+        });
         $quantityTotals = [
-            'original_quantity' => round((float) $foods->sum('original_quantity'), 3),
-            'remaining_quantity' => round((float) $openFoods->sum('remaining_quantity'), 3),
-            'reserved_quantity' => round((float) $foods->sum('reserved_quantity'), 3),
-            'collected_quantity' => round((float) $foods->sum('collected_quantity'), 3),
-            'delivered_quantity' => round((float) $foods->sum('received_quantity'), 3),
-            'meal_equivalent_total' => round((float) $foods->sum('meal_equivalent'), 3),
-        ];
+            'by_unit' => $totalsByUnit,
+            'meal_equivalent_total' => round($foods->sum(fn (Food $food) => $food->equivalentMeals($food->original_quantity)), 3),
+        ] + ($totalsByUnit->count() === 1 ? $totalsByUnit->first() : []);
 
         $reqQuery = $this->applyDateRange(FoodRequest::query(), $from, $to);
         $reqByStatus = (clone $reqQuery)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
@@ -99,7 +105,7 @@ class AdminReportController extends Controller
             'rescued_vs_expired' => [
                 'rescued_meals' => $rescuedTotal,
                 'expired_meals' => $expiredTotal,
-                'rescue_rate_pct' => $rescueDenom > 0 ? round(($rescuedTotal / $rescueDenom) * 100, 1) : 100.0,
+                'rescue_rate_pct' => $rescueDenom > 0 ? round(($rescuedTotal / $rescueDenom) * 100, 1) : 0.0,
                 'completed_donations' => $donationCounts['completed'],
                 'expired_donations' => $donationCounts['expired'],
             ],
@@ -144,7 +150,7 @@ class AdminReportController extends Controller
         } elseif ($condition === 'expired') {
             $query->expiration('expired', $at);
         } else {
-            $query->where('expiry_datetime', '<=', $at->copy()->addHours(24));
+            $query->where('expiry_datetime', '<=', $at->copy()->addHours((int) config('notifications.near_expiration_hours', 24)));
         }
 
         $items = $query->orderBy('expiry_datetime', 'asc')->get();
@@ -220,7 +226,7 @@ class AdminReportController extends Controller
 
     private function donationsReport(?Carbon $from, ?Carbon $to): array
     {
-        $headers = ['id', 'title', 'donor', 'category', 'original_quantity', 'remaining_quantity', 'reserved_quantity', 'collected_quantity', 'delivered_quantity', 'meal_equivalent', 'unit', 'status', 'expiry_datetime', 'created_at'];
+        $headers = ['id', 'title', 'donor', 'category', 'original_quantity', 'cancelled_quantity', 'remaining_quantity', 'reserved_quantity', 'collected_quantity', 'delivered_quantity', 'meal_equivalent', 'unit', 'status', 'expiry_datetime', 'created_at'];
         $rows = $this->applyDateRange(Food::with(['restaurant', 'donorOrganization', 'category']), $from, $to)
             ->latest()->get()
             ->map(fn (Food $f) => [
@@ -229,11 +235,12 @@ class AdminReportController extends Controller
                 'donor' => $f->donorOrganization?->org_name ?? $f->restaurant?->full_name,
                 'category' => $f->category?->category_name,
                 'original_quantity' => $f->original_quantity,
+                'cancelled_quantity' => $f->cancelled_quantity,
                 'remaining_quantity' => $f->remaining_quantity,
                 'reserved_quantity' => $f->reserved_quantity,
                 'collected_quantity' => $f->collected_quantity,
                 'delivered_quantity' => $f->received_quantity,
-                'meal_equivalent' => $f->meal_equivalent,
+                'meal_equivalent' => $f->equivalentMeals($f->original_quantity),
                 'unit' => $f->unit,
                 'status' => $f->currentStatus(now()),
                 'expiry_datetime' => $f->expiry_datetime?->toIso8601String(),

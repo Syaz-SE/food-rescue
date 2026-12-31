@@ -168,7 +168,7 @@ class AdminFoodMonitoringController extends Controller
                 $cancelReason = $decisionNote ?? $cr->reason;
                 $cancelResult = $allocations->adminCancel($food, $scope, $cancelReason, $admin, dispatchNotifications: false);
                 $cr->update([
-                    'status' => $scope === 'all' ? 'approved_all' : 'approved_available_only',
+                    'status' => $cancelResult['scope'] === 'all' ? 'approved_all' : 'approved_available_only',
                     'admin_decision_reason' => $decisionNote,
                     'reviewed_by' => $admin->id,
                     'reviewed_at' => now(),
@@ -184,7 +184,9 @@ class AdminFoodMonitoringController extends Controller
 
         if ($result['cancel_result'] !== null) {
             $crRes = $result['cancel_result'];
-            $allocations->dispatchAdminCancelNotifications($crRes['food'], $crRes['scope'], $crRes['reason'], $crRes['recipients']);
+            // The donor receives the more specific review decision below.
+            $affected = $crRes['recipients']->reject(fn ($entry) => $entry['role'] === 'restaurant');
+            $allocations->dispatchAdminCancelNotifications($crRes['food'], $crRes['scope'], $crRes['reason'], $affected);
         }
 
         app(NotificationDispatcher::class)->send(

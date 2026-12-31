@@ -53,14 +53,14 @@ class PlatformRegressionTest extends TestCase
         $this->requested('GET', '/deliveries/available', [], $volunteerToken)->assertOk()->assertJsonPath('0.id', $requestId);
         $deliveryId = $this->requested('POST', '/deliveries/'.$requestId.'/accept', [], $volunteerToken)
             ->assertCreated()->json('id');
-        $this->requested('PATCH', '/deliveries/'.$deliveryId.'/status', ['status' => 'picked_up'], $volunteerToken)
+        $this->verifyDeliveryStage($deliveryId, $volunteerToken, 'picked_up')
             ->assertOk()->assertJsonPath('status', 'picked_up');
 
         $this->requested('PATCH', '/auth/me', ['name' => 'Updated bakery'], $donorToken)->assertOk();
         $this->requested('PATCH', '/auth/me', ['name' => 'Updated recipient'], $beneficiaryToken)->assertOk();
         $this->requested('PATCH', '/auth/me', ['name' => 'Updated driver'], $volunteerToken)->assertOk();
         $this->requested('GET', '/deliveries/mine', [], $volunteerToken)->assertOk()->assertJsonPath('0.id', $deliveryId);
-        $this->requested('PATCH', '/deliveries/'.$deliveryId.'/status', ['status' => 'delivered'], $volunteerToken)
+        $this->verifyDeliveryStage($deliveryId, $volunteerToken, 'delivered')
             ->assertOk()->assertJsonPath('status', 'delivered');
         $this->requested('GET', '/requests/mine', [], $beneficiaryToken)->assertOk()
             ->assertJsonPath('0.id', $requestId)

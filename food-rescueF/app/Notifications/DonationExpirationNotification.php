@@ -60,6 +60,7 @@ class DonationExpirationNotification extends BasePlatformNotification
             'expiry_datetime' => $expiry,
             'status' => $status,
             'remaining_quantity' => $remaining,
+            'remaining_meal_equivalent' => $food->equivalentMeals($remaining),
             'unit' => $food->unit,
             'title_ar' => $ar,
             'title_en' => $en,

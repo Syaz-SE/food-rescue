@@ -47,6 +47,7 @@ class Food extends Model
         'original_quantity' => 'decimal:3',
         'remaining_quantity' => 'decimal:3',
         'reserved_quantity' => 'decimal:3',
+        'cancelled_quantity' => 'decimal:3',
         'collected_quantity' => 'decimal:3',
         'received_quantity' => 'decimal:3',
         'meal_equivalent' => 'decimal:3',
@@ -136,7 +137,7 @@ class Food extends Model
     public function scopeCurrentStatus(Builder $query, string $status, Carbon $at): Builder
     {
         if ($status === 'expired') {
-            return $query->whereIn('status', self::LIVE)->expiration('expired', $at);
+            return $query->whereIn('status', [...self::LIVE, 'expired'])->expiration('expired', $at);
         }
         $query->where('status', $status);
 
@@ -222,12 +223,28 @@ class Food extends Model
             ->exists();
     }
 
+    public function equivalentMeals(?float $quantity): ?float
+    {
+        if ($quantity === null || $quantity < 0) {
+            return null;
+        }
+        if ($this->unit === 'meal') {
+            return $quantity;
+        }
+        if ($this->meal_equivalent !== null && (float) $this->original_quantity > 0) {
+            return round($quantity * (float) $this->meal_equivalent / (float) $this->original_quantity, 3);
+        }
+
+        return DonationQuantity::mealEquivalent($quantity, $this->unit);
+    }
+
     public function quantityLedger(): array
     {
         if ($this->original_quantity === null) {
             return [
                 'original' => null,
                 'available' => null,
+                'cancelled' => null,
                 'reserved' => null,
                 'picked_up' => null,
                 'delivered' => null,
@@ -243,12 +260,13 @@ class Food extends Model
         $cumulativeCollected = round((float) ($this->collected_quantity ?? 0), 3);
         $inTransit = round(max(0.0, min((float) ($this->reserved_quantity ?? 0), $cumulativeCollected - $delivered)), 3);
         $reservedPendingPickup = round(max(0.0, (float) ($this->reserved_quantity ?? 0) - $inTransit), 3);
-        $sum = round($available + $reservedPendingPickup + $inTransit + $delivered, 3);
-        $isTerminal = in_array($this->status, ['cancelled', 'expired'], true);
+        $cancelled = (float) $this->cancelled_quantity;
+        $sum = round($cancelled + $available + $reservedPendingPickup + $inTransit + $delivered, 3);
 
         return [
             'original' => $original,
             'available' => $available,
+            'cancelled' => $cancelled,
             'reserved' => $reservedPendingPickup,
             'picked_up' => $inTransit,
             'delivered' => $delivered,
@@ -256,7 +274,8 @@ class Food extends Model
             'meal_equivalent' => $this->meal_equivalent !== null
                 ? (float) $this->meal_equivalent
                 : DonationQuantity::mealEquivalent($original, $this->unit),
-            'is_balanced' => $isTerminal || abs($sum - $original) <= 0.002,
+            'is_balanced' => $sum === $original && min($available, $cancelled, $reservedPendingPickup, $delivered) >= 0
+                && $cumulativeCollected >= $delivered && $cumulativeCollected <= round($delivered + (float) $this->reserved_quantity + $cancelled, 3),
         ];
     }
 
@@ -280,7 +299,7 @@ class Food extends Model
         $delivered = (float) ($this->received_quantity ?? 0);
 
         return match (true) {
-            $delivered >= $original && $original > 0 => 'fully_delivered',
+            $delivered >= round($original - (float) $this->cancelled_quantity, 3) && $delivered > 0 => 'fully_delivered',
             $available >= $original => 'available',
             $available > 0 && $available < $original => 'partially_available',
             default => 'fully_reserved',

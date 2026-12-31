@@ -59,6 +59,16 @@ class FoodController extends Controller
                 $query->requestable($at);
             } elseif (in_array($status, Food::STATUSES, true)) {
                 $query->currentStatus($status, $at);
+                if ($user->role !== 'admin') {
+                    $query->where(function ($visible) use ($user, $at) {
+                        $visible->where(fn ($public) => $public->requestable($at));
+                        if ($user->role === 'restaurant') {
+                            $visible->orWhere('user_id', $user->id);
+                        } elseif ($user->role === 'volunteer') {
+                            $visible->orWhereHas('requests.delivery', fn ($delivery) => $delivery->where('volunteer_id', $user->id));
+                        }
+                    });
+                }
             } else {
                 return response()->json([]);
             }
@@ -316,7 +326,7 @@ class FoodController extends Controller
         if ($food->user_id !== $request->user()->id) {
             return response()->json(['detail' => 'Not your listing'], 403);
         }
-        abort_if($food->status === 'completed', 409, 'A fully received donation cannot be cancelled.');
+        abort_if(in_array($food->status, ['cancelled', 'completed'], true), 409, 'This donation is already closed.');
         // Requirement 2.7: If any portion has been reserved, donor must submit a cancellation request to the administrator.
         abort_if($food->hasReservations(), 409, 'Reserved donations cannot be cancelled directly. Submit a cancellation request to the administrator.');
         $active = $food->requests()->whereIn('status', ['pending', ...FoodRequest::RESERVED]);
@@ -331,6 +341,7 @@ class FoodController extends Controller
         }
         $food->forceFill([
             'status' => 'cancelled',
+            'cancelled_quantity' => $food->original_quantity ?? 0,
             'remaining_quantity' => $food->original_quantity === null ? null : 0,
             'reserved_quantity' => $food->original_quantity === null ? null : 0,
             'cancelled_by' => $request->user()->id,

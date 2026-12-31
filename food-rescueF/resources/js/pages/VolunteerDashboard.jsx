@@ -148,7 +148,7 @@ export default function VolunteerDashboard({ tab = "available" }) {
     }
   };
 
-  const verifyDeliveryOtp = async (deliveryId) => {
+  const verifyDeliveryOtp = async (deliveryId, payload) => {
     const code = (deliveryOtpInputs[deliveryId] || "").trim();
     if (!/^[0-9]{6}$/.test(code)) {
       toast.error(t("handover_otp_6_digits"));
@@ -156,7 +156,7 @@ export default function VolunteerDashboard({ tab = "available" }) {
     }
     setVerifyingDeliveryId(deliveryId);
     try {
-      await api.post(`/deliveries/${deliveryId}/confirm-delivery-otp`, { otp: code });
+      await api.post(`/deliveries/${deliveryId}/confirm-delivery-otp`, { ...payload, otp: code });
       toast.success(t("delivery_otp_confirmed_success"));
       setDeliveryOtpInputs((prev) => ({ ...prev, [deliveryId]: "" }));
       load();
@@ -256,7 +256,7 @@ export default function VolunteerDashboard({ tab = "available" }) {
                 <div className="flex-1 min-w-[220px]">
                   <h3 className="font-bold font-heading text-ikram-deep">{r.food_title}</h3>
                   <p className="text-sm text-ikram-earth mt-1 flex items-center gap-1"><MapPin size={14} strokeWidth={1.75} className="text-ikram-olive" /> {t("from")}: {r.restaurant_name} ({r.food_location})</p>
-                  <p className="text-sm text-ikram-earth flex items-center gap-1"><MapPin size={14} strokeWidth={1.75} className="text-ikram-olive" /> {t("to")}: {r.delivery_address}</p>
+                  <p className="text-sm text-ikram-earth flex items-center gap-1"><MapPin size={14} strokeWidth={1.75} className="text-ikram-olive" /> {t("to")}: {r.delivery_address || "—"}</p>
                   {r.requested_quantity != null && (
                     <p className="text-xs text-ikram-earth mt-1">
                       {t("quantity")}: <strong className="text-ikram-deep">{r.requested_quantity} {r.unit ? t("donation_unit_" + r.unit) : ""}</strong>
@@ -407,9 +407,6 @@ export default function VolunteerDashboard({ tab = "available" }) {
                           data-testid={`vol-show-otp-${r.request_id}`}>
                           {t("show_handover_otp")}
                         </button>
-                        <button onClick={() => updateStatus(r.id, "picked_up")} className="ikram-btn-primary px-4 py-2 text-sm" data-testid={`picked-${r.id}`}>
-                          {t("mark_picked_up")}
-                        </button>
                         <button onClick={() => declineAssignment(r.id)} className="ikram-btn-secondary px-4 py-2 text-sm">
                           {t("cancel")}
                         </button>
@@ -475,18 +472,10 @@ export default function VolunteerDashboard({ tab = "available" }) {
                         className="ikram-input w-28 px-2.5 py-1.5 text-center font-mono text-sm tracking-widest"
                         data-testid={`vol-delivery-otp-input-${r.id}`}
                       />
-                      <button
-                        type="button"
-                        disabled={verifyingDeliveryId === r.id}
-                        onClick={() => verifyDeliveryOtp(r.id)}
-                        className="ikram-btn-primary px-3 py-1.5 text-xs"
-                        data-testid={`vol-delivery-otp-submit-${r.id}`}
-                      >
-                        {verifyingDeliveryId === r.id ? "..." : t("verify_delivery_otp_btn")}
-                      </button>
+
                     </div>
-                    <ReceiptForm benefit={r.request} action={t("mark_delivered")}
-                      onSave={(payload) => updateStatus(r.id, "delivered", payload)} />
+                    <ReceiptForm benefit={r.request} action={verifyingDeliveryId === r.id ? "..." : t("verify_delivery_otp_btn")}
+                      testId={`vol-delivery-otp-submit-${r.id}`} onSave={(payload) => verifyDeliveryOtp(r.id, payload)} />
                   </div>
                 )}
 

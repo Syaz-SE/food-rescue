@@ -32,6 +32,12 @@ export function normalizeNotification(raw) {
 
 export function NotificationProvider({ children, echoFactory = createEchoClient }) {
   const { user } = useAuth();
+  return <AccountNotifications key={user?.id ?? "guest"} userId={user?.id} echoFactory={echoFactory}>
+    {children}
+  </AccountNotifications>;
+}
+
+function AccountNotifications({ userId, children, echoFactory }) {
   const { lang } = useLang();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -41,10 +47,11 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
   const [hasNewArrival, setHasNewArrival] = useState(false);
   const [lastReceived, setLastReceived] = useState(null);
 
-  const userId = user?.id ?? null;
   const langRef = useRef(lang);
   langRef.current = lang;
 
+  const lastChange = useRef(0);
+  const [syncVersion, setSyncVersion] = useState(0);
   const seenIdsRef = useRef(new Set());
   const activeFetchRef = useRef(null);
   const syncChannelRef = useRef(null);
@@ -60,6 +67,7 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
     activeFetchRef.current?.abort();
     const controller = new AbortController();
     activeFetchRef.current = controller;
+    const version = lastChange.current;
 
     if (!silent) {
       setLoading(true);
@@ -73,19 +81,23 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
       });
       if (controller.signal.aborted) return;
 
+      if (version !== lastChange.current) {
+        return refresh({ silent: true });
+      }
       const list = (data.notifications || []).map(normalizeNotification).filter(Boolean);
       const nextSeen = new Set(seenIdsRef.current);
       list.forEach((item) => nextSeen.add(item.id));
       seenIdsRef.current = nextSeen;
 
       setNotifications(list);
+      setSyncVersion((v) => v + 1);
       setUnreadCount(Number(data.unread_count ?? 0));
       setError(false);
     } catch (err) {
       if (controller.signal.aborted) return;
       if (!silent) setError(true);
     } finally {
-      if (!controller.signal.aborted && !silent) {
+      if (!controller.signal.aborted) {
         setLoading(false);
       }
     }
@@ -101,6 +113,7 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
         return;
       }
       seenIdsRef.current.add(item.id);
+      lastChange.current++;
 
       setNotifications((prev) => {
         if (prev.some((n) => n.id === item.id)) return prev;
@@ -142,6 +155,7 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
 
       try {
         const { data } = await api.patch(`/notifications/${id}/read`);
+        lastChange.current++;
         const readAt = data?.read_at || new Date().toISOString();
         setNotifications((prev) =>
           prev.map((n) => (n.id === id ? { ...n, read_at: n.read_at || readAt } : n))
@@ -158,7 +172,11 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
           readAt,
           unreadCount: typeof data?.unread_count === "number" ? data.unread_count : null,
         });
-      } catch {}
+        return true;
+      } catch {
+        setError(true);
+        return false;
+      }
     },
     [broadcastTabSync, notifications, userId]
   );
@@ -167,12 +185,17 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
     if (!userId) return;
     try {
       await api.post("/notifications/read-all");
+      lastChange.current++;
       const nowIso = new Date().toISOString();
       setNotifications((prev) => prev.map((n) => ({ ...n, read_at: n.read_at || nowIso })));
       setUnreadCount(0);
       setHasNewArrival(false);
       broadcastTabSync({ type: "read_all", userId, readAt: nowIso });
-    } catch {}
+      return true;
+    } catch {
+      setError(true);
+      return false;
+    }
   }, [broadcastTabSync, userId]);
 
   const clearNewArrival = useCallback(() => {
@@ -184,7 +207,7 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
     if (!userId || typeof window === "undefined" || typeof window.BroadcastChannel !== "function") {
       return;
     }
-    const channel = new window.BroadcastChannel(SYNC_CHANNEL_NAME);
+    const channel = new window.BroadcastChannel(`${SYNC_CHANNEL_NAME}:${userId}`);
     syncChannelRef.current = channel;
 
     channel.onmessage = (event) => {
@@ -229,6 +252,7 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
       return;
     }
 
+    let active = true;
     refresh();
 
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -238,14 +262,27 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
     if (token && typeof echoFactory === "function") {
       try {
         echo = echoFactory(token, {
-          onStatusChange: (status) => setConnectionStatus(status),
-          onReconnect: () => refresh({ silent: true }),
+          onStatusChange: (status) => active && setConnectionStatus(status === "connected" ? "connecting" : status),
+          onReconnect: () => active && refresh({ silent: true }),
         });
 
         if (echo && typeof echo.private === "function") {
-          echo.private(channelName).notification((payload) => {
+          const channel = echo.private(channelName);
+          channel.notification((payload) => {
+            if (!active || localStorage.getItem("token") !== token) return;
             receiveRealtimeNotification(payload);
+            // Recheck the token immediately. A delayed event must not end a newer valid session.
+            const type = normalizeNotification(payload)?.type;
+            if (type === "donor_deactivated" || type === "account_suspended") {
+              refresh({ silent: true });
+            }
           });
+          channel.subscribed?.(() => {
+            if (!active) return;
+            setConnectionStatus("connected");
+            refresh({ silent: true });
+          });
+          channel.error?.(() => active && setConnectionStatus("fallback"));
         }
       } catch {
         setConnectionStatus("fallback");
@@ -269,6 +306,8 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
     }, 45000);
 
     return () => {
+      active = false;
+      toast.dismiss?.();
       activeFetchRef.current?.abort();
       window.removeEventListener("online", handleOnlineOrVisible);
       document.removeEventListener("visibilitychange", handleOnlineOrVisible);
@@ -286,6 +325,7 @@ export function NotificationProvider({ children, echoFactory = createEchoClient 
     <NotificationContext.Provider
       value={{
         notifications,
+        syncVersion,
         unreadCount,
         loading,
         error,

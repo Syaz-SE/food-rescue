@@ -347,7 +347,7 @@ class DonorFunctionalRequirementsTest extends TestCase
         $this->requested('GET', "/requests/restaurant?food_id={$foodId}&type=delivery", [], $donorToken)
             ->assertOk()->assertJsonPath('0.tracking_stage', 'in_delivery');
 
-        $this->requested('PATCH', "/deliveries/{$deliveryId}/status", ['status' => 'delivered'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($deliveryId, $volToken, 'delivered')->assertOk();
         $this->requested('GET', "/requests/restaurant?food_id={$foodId}&type=delivery", [], $donorToken)
             ->assertOk()->assertJsonPath('0.tracking_stage', 'delivered_to_beneficiary');
 

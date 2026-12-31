@@ -19,20 +19,35 @@ class FoodAllocations
 
     public function reserve(Food $food, FoodRequest $request): void
     {
+        abort_unless($request->food_id === $food->id && $request->status === 'pending', 409, 'Only a pending request for this donation can be reserved.');
         $quantity = $request->unreceived();
+        abort_if(($food->original_quantity !== null && $quantity === null) || ($quantity !== null && $quantity <= 0), 409, 'Invalid reservation quantity.');
         $this->ensureAvailable($food, $quantity);
         $this->adjust($food, $quantity, 0);
         $request->update(['status' => 'accepted']);
     }
 
-    public function cancel(Food $food, FoodRequest $request): void
+    public function cancel(Food $food, FoodRequest $request, bool $expired = false): void
     {
+        $inTransit = in_array($request->delivery?->status, ['picked_up', 'in_delivery', 'delivered'], true);
+        abort_if($inTransit && (!$expired || $food->expirationCondition(now()) !== 'expired'), 409, 'Collected food cannot be released.');
+        if ($inTransit && $request->unreceived() !== null) {
+            // Quarantine expired food already in transit instead of restoring it to available stock.
+            $food->cancelled_quantity = round((float) $food->cancelled_quantity + $request->unreceived(), 3);
+        }
         if (in_array($request->status, FoodRequest::RESERVED, true)) {
             $this->adjust($food, $request->unreceived() === null ? null : -$request->unreceived(), 0);
         }
-        $request->update(['status' => 'cancelled']);
+        if ($expired && in_array($food->status, ['completed', 'cancelled'], true)) {
+            $food->update(['status' => 'expired']);
+        }
+        $request->update(['status' => 'cancelled'] + ($request->conflict_status === 'open' ? [
+            'conflict_status' => 'resolved',
+            'conflict_resolved_at' => now(),
+            'conflict_resolution_reason' => $expired ? 'Donation expired.' : 'Reservation cancelled.',
+        ] : []));
         $request->deliveries()->whereIn('status', Delivery::ACTIVE_STATUSES)->update(['status' => 'cancelled']);
-        $request->handoverOtps()->whereNull('verified_at')->delete();
+        $request->handoverOtps()->whereNull('verified_at')->update(['expires_at' => now()]);
     }
 
     public function recordCollection(Food $food, FoodRequest $request): void
@@ -41,7 +56,8 @@ class FoodAllocations
             return;
         }
         $qty = $request->requested_quantity !== null ? (float) $request->requested_quantity : (float) $food->original_quantity;
-        $nextCollected = min((float) $food->original_quantity, round((float) $food->collected_quantity + $qty, 3));
+        $nextCollected = round((float) $food->collected_quantity + $qty, 3);
+        abort_if($nextCollected > round((float) $food->reserved_quantity + (float) $food->received_quantity, 3), 409, 'Pickup exceeds reserved stock.');
         $food->forceFill(['collected_quantity' => $nextCollected])->save();
     }
 
@@ -70,11 +86,10 @@ class FoodAllocations
                         $recipients->push(['user' => $pending->beneficiary, 'role' => 'beneficiary']);
                     }
                 }
-                $newOriginal = round($reserved + $received, 3);
                 $food->forceFill([
-                    'original_quantity' => $newOriginal,
+                    'cancelled_quantity' => round((float) $food->cancelled_quantity + $remaining, 3),
                     'remaining_quantity' => 0,
-                    'status' => $received > 0 ? 'partially_received' : 'reserved',
+                    'status' => $reserved <= 0 ? 'completed' : ($received > 0 ? 'partially_received' : 'reserved'),
                     'cancellation_reason' => $reason,
                     'cancelled_by' => $admin->id,
                     'cancelled_at' => now(),
@@ -99,12 +114,14 @@ class FoodAllocations
                         $recipients->push(['user' => $del->volunteer, 'role' => 'volunteer']);
                     }
                 }
+                $req->handoverOtps()->whereNull('verified_at')->update(['expires_at' => now()]);
                 $req->update(['status' => 'cancelled', 'rejection_reason' => $reason]);
                 $req->deliveries()->whereIn('status', Delivery::ACTIVE_STATUSES)->update(['status' => 'cancelled']);
             }
 
             $food->forceFill([
                 'status' => 'cancelled',
+                'cancelled_quantity' => round((float) $food->original_quantity - (float) $food->received_quantity, 3),
                 'remaining_quantity' => $food->original_quantity === null ? null : 0,
                 'reserved_quantity' => $food->original_quantity === null ? null : 0,
                 'cancellation_reason' => $reason,
@@ -164,16 +181,18 @@ class FoodAllocations
         }
         $delta = round($received - $previous, 3);
         $done = $finish || $received === $requested;
+        abort_if($request->type === 'delivery' && $finish && $received < $requested, 409, 'Food still in transit cannot be released to stock.');
+        abort_if($delta <= 0 && !$done, 409, 'This quantity has already been received.');
         $this->adjust($food, $done ? -$request->unreceived() : -$delta, $delta);
-        if ((float) $food->collected_quantity < (float) $food->received_quantity) {
-            $food->forceFill(['collected_quantity' => $food->received_quantity])->save();
+        if ($request->type === 'pickup' || !$request->volunteer_confirmed_pickup_at) {
+            $food->forceFill(['collected_quantity' => round((float) $food->collected_quantity + $delta, 3)])->save();
         }
         $updates = [
             'received_quantity' => $received,
             'status' => $done ? 'completed' : $request->status,
-            'beneficiary_confirmed_at' => now(),
+            'beneficiary_confirmed_at' => $done ? now() : null,
         ];
-        if ($request->conflict_status === 'open' && $request->volunteer_confirmed_delivery_at !== null) {
+        if ($done && $request->conflict_status === 'open' && $request->volunteer_confirmed_delivery_at !== null) {
             $updates['conflict_status'] = 'resolved';
             $updates['conflict_resolved_at'] = now();
             $updates['conflict_resolution_reason'] = 'Beneficiary confirmed receipt.';
@@ -191,7 +210,7 @@ class FoodAllocations
 
         $reserved = round((float) $food->reserved_quantity + $reservationChange, 3);
         $received = round((float) $food->received_quantity + $receivedChange, 3);
-        $original = (float) $food->original_quantity;
+        $original = round((float) $food->original_quantity - (float) $food->cancelled_quantity, 3);
         $remaining = round($original - $reserved - $received, 3);
         abort_if(min($reserved, $received, $remaining) < 0, 409, 'The quantities have changed. Refresh and try again.');
         abort_if(abs(round($remaining + $reserved + $received, 3) - round($original, 3)) > 0.002, 409, 'Donation quantity ledger balance check failed.');
@@ -200,6 +219,7 @@ class FoodAllocations
             'received_quantity' => $received,
             'remaining_quantity' => $remaining,
             'status' => match (true) {
+                $original === 0.0 => 'cancelled',
                 $received === $original => 'completed',
                 $received > 0 => 'partially_received',
                 $reserved === $original => 'reserved',

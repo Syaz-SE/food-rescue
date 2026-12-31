@@ -412,7 +412,7 @@ export default function MyRequests() {
                         )}
                       </div>
                     )}
-                    <ReceiptForm benefit={r} action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", payload)} />
+                    {handoverOtps[r.id] && <button className="ikram-link" onClick={() => revealOtp(r.id)}>{t("show_handover_otp")}</button>}
                   </div>
                 )}
 
@@ -425,6 +425,7 @@ export default function MyRequests() {
                           {handoverOtps[r.id].code}
                         </code>
                         <span className="block text-xs text-ikram-earth mt-1">{t("delivery_otp_show_volunteer")}</span>
+                        <button className="ikram-link" onClick={() => revealOtp(r.id)}>{t("show_delivery_otp")}</button>
                       </div>
                     ) : (
                       <>
@@ -442,7 +443,7 @@ export default function MyRequests() {
                 {r.type === "delivery" && r.status === "in_progress" && r.volunteer_confirmed_delivery_at && !r.beneficiary_confirmed_at && (
                   <div className="mt-4 rounded-brand border border-emerald-200 bg-status-success-bg p-3.5 space-y-2" data-testid={`confirm-delivery-${r.id}`}>
                     <p className="text-xs font-medium text-status-success">{t("dual_confirm_delivery_prompt")}</p>
-                    <ReceiptForm benefit={r} action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", payload)} />
+                    {handoverOtps[r.id] && <ReceiptForm benefit={r} action={t("confirm_receipt")} onSave={(payload) => change(r.id, "receive", { ...payload, otp: handoverOtps[r.id].code })} />}
                   </div>
                 )}
 

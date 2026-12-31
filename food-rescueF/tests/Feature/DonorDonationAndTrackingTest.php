@@ -85,7 +85,7 @@ class DonorDonationAndTrackingTest extends TestCase
             ->assertJsonPath('0.can_direct_cancel', false);
 
         // Beneficiary confirms partial receipt (2 of 4 meals) -> receipt has started!
-        $this->requested('PATCH', "/requests/{$reqId}/receive", ['received_quantity' => 2], $benToken)->assertOk();
+        $this->requested('POST', "/requests/{$reqId}/confirm-handover-otp", ['otp' => $this->receiptCode($reqId, 'donor_handover'), 'received_quantity' => 2], $donorToken)->assertOk();
 
         // 1.6: Editing is NOW BLOCKED because receipt has started, and can_edit is false.
         $this->requested('GET', '/food/mine', [], $donorToken)->assertOk()
@@ -160,7 +160,7 @@ class DonorDonationAndTrackingTest extends TestCase
             ->assertJsonPath('0.delivery_status', 'on_the_way')
             ->assertJsonPath('0.tracking_stage', 'reserved');
 
-        $this->requested('PATCH', "/deliveries/{$deliveryId}/status", ['status' => 'picked_up'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($deliveryId, $volToken, 'picked_up')->assertOk();
         $this->requested('GET', "/requests/restaurant?food_id={$foodId}", [], $donorToken)
             ->assertOk()->assertJsonPath('0.delivery_status', 'picked_up');
 
@@ -173,7 +173,7 @@ class DonorDonationAndTrackingTest extends TestCase
             'location' => 'Sanaa',
         ], $donorToken)->assertConflict();
 
-        $this->requested('PATCH', "/deliveries/{$deliveryId}/status", ['status' => 'delivered'], $volToken)->assertOk();
+        $this->verifyDeliveryStage($deliveryId, $volToken, 'delivered')->assertOk();
         $this->requested('GET', "/requests/restaurant?food_id={$foodId}&status=completed", [], $donorToken)
             ->assertOk()
             ->assertJsonPath('0.status', 'completed')

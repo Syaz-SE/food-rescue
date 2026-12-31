@@ -12,7 +12,7 @@ use App\Notifications\AdminOperationalAlertNotification;
 use App\Notifications\DelayedRequestReminderNotification;
 use App\Notifications\RequestDecisionNotification;
 use App\Notifications\RequestStatusNotification;
-use App\Support\DonationQuantity;
+use App\Support\GeoDistance;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +61,8 @@ class MatchingService
             ->orderBy('id')
             ->get();
 
+        $defaults = $this->limits->defaults();
+        $consumption = $this->limits->consumptionByUser($pendingRequests->pluck('beneficiary_id')->all(), $at);
         $eligible = [];
         foreach ($pendingRequests as $req) {
             $user = $req->beneficiary;
@@ -72,9 +74,9 @@ class MatchingService
                 continue;
             }
             if ($req->unit === 'meal' && $req->requested_quantity !== null) {
-                $limitInfo = $this->limits->describe($user->beneficiary);
+                $limitInfo = $this->limits->describe($user->beneficiary, $defaults);
                 if ($limitInfo['effective_limit'] !== null) {
-                    $consumed = $this->limits->consumedToday($user->id, $at);
+                    $consumed = $consumption[$user->id] ?? 0;
                     if ($consumed > (float) $limitInfo['effective_limit']) {
                         continue;
                     }
@@ -94,7 +96,7 @@ class MatchingService
         usort($scored, fn ($a, $b) => $b['score'] <=> $a['score'] ?: $a['request_id'] <=> $b['request_id']);
 
         $total = count($scored);
-        $persisted = collect();
+        $persisted = new \Illuminate\Database\Eloquent\Collection();
 
         DB::transaction(function () use ($food, $scored, $total, &$persisted) {
             $staleIds = MatchingRecommendation::where('food_id', $food->id)
@@ -118,16 +120,11 @@ class MatchingService
                     'reasons' => $entry['reasons'],
                     'status' => 'suggested',
                 ]);
-                $persisted->push($rec->load([
-                    'beneficiary.beneficiary',
-                    'request',
-                    'suggestedVolunteer.volunteer',
-                    'food.category',
-                ]));
+                $persisted->push($rec);
             }
         }, 3);
 
-        return $persisted;
+        return $persisted->load(['beneficiary.beneficiary', 'request', 'suggestedVolunteer.volunteer', 'food.category']);
     }
 
     /**
@@ -158,7 +155,7 @@ class MatchingService
         $donorLng = $request->food?->pickup_longitude ?? $request->food?->donorOrganization?->longitude;
         $needsCold = $request->food?->storage_temp !== null && (float) $request->food->storage_temp <= 10.0;
         $requiredMeals = $request->requested_quantity !== null
-            ? (DonationQuantity::mealEquivalent((float) $request->requested_quantity, $request->unit) ?? (float) $request->requested_quantity)
+            ? $request->food?->equivalentMeals($request->requested_quantity)
             : null;
 
         $activeCounts = Delivery::whereIn('status', Delivery::ACTIVE_STATUSES)
@@ -185,7 +182,7 @@ class MatchingService
             // Distance score (up to 15 pts)
             $distanceKm = null;
             if ($donorLat !== null && $donorLng !== null && $profile?->latitude !== null && $profile?->longitude !== null) {
-                $distanceKm = $this->haversineKm((float) $donorLat, (float) $donorLng, (float) $profile->latitude, (float) $profile->longitude);
+                $distanceKm = GeoDistance::km((float) $donorLat, (float) $donorLng, (float) $profile->latitude, (float) $profile->longitude);
                 $distPts = $distanceKm <= 3 ? 15 : ($distanceKm <= 10 ? 10 : ($distanceKm <= 25 ? 6 : 2));
                 $score += $distPts;
                 $reasons[] = round($distanceKm, 1) . ' km from pickup';
@@ -527,7 +524,7 @@ class MatchingService
         $donorLat = $food->pickup_latitude ?? $food->donorOrganization?->latitude;
         $donorLng = $food->pickup_longitude ?? $food->donorOrganization?->longitude;
         if ($donorLat !== null && $donorLng !== null && $profile?->latitude !== null && $profile?->longitude !== null) {
-            $distanceKm = $this->haversineKm((float) $donorLat, (float) $donorLng, (float) $profile->latitude, (float) $profile->longitude);
+            $distanceKm = GeoDistance::km((float) $donorLat, (float) $donorLng, (float) $profile->latitude, (float) $profile->longitude);
             $distancePts = $distanceKm <= 3 ? 25.0 : ($distanceKm <= 10 ? 18.0 : ($distanceKm <= 25 ? 11.0 : 5.0));
         } else {
             $distancePts = 10.0;
@@ -611,15 +608,5 @@ class MatchingService
             'score' => $totalScore,
             'reasons' => $reasons,
         ];
-    }
-
-    private function haversineKm(float $lat1, float $lon1, float $lat2, float $lon2): float
-    {
-        $earthRadius = 6371.0;
-        $dLat = deg2rad($lat2 - $lat1);
-        $dLon = deg2rad($lon2 - $lon1);
-        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon / 2) ** 2;
-
-        return 2 * $earthRadius * asin(min(1.0, sqrt($a)));
     }
 }

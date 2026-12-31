@@ -1,17 +1,17 @@
 import React, { useState } from "react";
 import { useLang } from "../context/LangContext";
 
-export default function ReceiptForm({ benefit, action, onSave }) {
+export default function ReceiptForm({ benefit, action, onSave, testId }) {
   const { t } = useLang();
   const [quantity, setQuantity] = useState(benefit.requested_quantity ?? "");
-  const [finish, setFinish] = useState(false);
+
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (benefit.requested_quantity != null && Number(quantity) <= Number(benefit.received_quantity ?? 0))) return;
     setBusy(true);
     try {
-      await onSave(benefit.requested_quantity == null ? {} : { received_quantity: quantity, final: finish });
+      await onSave(benefit.requested_quantity == null ? {} : { received_quantity: quantity, final: false });
     } finally {
       setBusy(false);
     }
@@ -28,25 +28,17 @@ export default function ReceiptForm({ benefit, action, onSave }) {
               type="number"
               required
               step={benefit.unit === "meal" ? "1" : "0.001"}
-              min={Number(benefit.received_quantity) || (benefit.unit === "meal" ? 1 : 0.001)}
+              min={(Number(benefit.received_quantity ?? 0) + (benefit.unit === "meal" ? 1 : 0.001)).toFixed(3)}
               max={benefit.requested_quantity}
               value={quantity}
               onChange={(event) => setQuantity(event.target.value)}
               className="ikram-input px-3 py-2 text-sm"
             />
           </label>
-          <label className="flex items-center gap-2 py-2 text-ikram-deep">
-            <input
-              type="checkbox"
-              checked={finish}
-              onChange={(event) => setFinish(event.target.checked)}
-              className="h-4 w-4 rounded border-ikram-sage"
-            />
-            <span>{t("receive_and_close")}</span>
-          </label>
+
         </>
       )}
-      <button type="submit" disabled={busy} className="ikram-btn-primary px-4 py-2 text-sm">
+      <button type="submit" data-testid={testId} disabled={busy} className="ikram-btn-primary px-4 py-2 text-sm">
         {action}
       </button>
     </form>

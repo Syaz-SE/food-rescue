@@ -49,16 +49,18 @@ export function AuthProvider({ children }) {
   }, [user]);
 
   const refresh = async () => {
-    if (!localStorage.getItem("token")) {
+    const token = localStorage.getItem("token");
+    if (!token) {
       setUser(null);
       setLoading(false);
       return;
     }
     try {
       const { data } = await api.get("/auth/me");
-      setUser(data);
-    } catch {
-      localStorage.removeItem("token");
+      if (token === localStorage.getItem("token")) setUser(data);
+    } catch (error) {
+      if (token !== localStorage.getItem("token")) return;
+      if ([401, 403].includes(error.response?.status)) localStorage.removeItem("token");
       setUser(null);
     } finally {
       setLoading(false);
@@ -67,6 +69,14 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refresh();
+    const syncAccount = (event) => {
+      if (event.key === "token" || event.key === null) {
+        // Discard private state and reconnect with the account selected in the other tab.
+        window.location.reload();
+      }
+    };
+    window.addEventListener("storage", syncAccount);
+    return () => window.removeEventListener("storage", syncAccount);
   }, []);
 
   const login = async (identifier, password) => {

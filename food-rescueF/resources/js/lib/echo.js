@@ -16,13 +16,15 @@ export function getRealtimeConfig() {
     import.meta.env.VITE_REVERB_HOST ||
     (typeof window !== "undefined" ? window.location.hostname : "127.0.0.1")
   ).trim();
+  const localBrowser = typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  const localNetwork = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
   const rawPort = import.meta.env.VITE_REVERB_PORT;
   const port = rawPort ? Number(rawPort) : scheme === "https" ? 443 : 8080;
 
   return {
     enabled: Boolean(key),
     key,
-    host,
+    host: localBrowser && localNetwork && scheme === "http" ? "127.0.0.1" : host,
     port,
     scheme,
     forceTLS: scheme === "https",

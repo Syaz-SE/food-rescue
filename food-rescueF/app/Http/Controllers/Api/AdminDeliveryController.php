@@ -29,7 +29,7 @@ class AdminDeliveryController extends Controller
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $query = Delivery::with(['request.food.restaurant', 'request.food.donorOrganization', 'request.beneficiary.beneficiary', 'volunteer']);
+        $query = Delivery::with(['request.delivery.volunteer', 'request.food.restaurant', 'request.food.donorOrganization', 'request.beneficiary.beneficiary', 'volunteer']);
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
@@ -45,7 +45,7 @@ class AdminDeliveryController extends Controller
             });
         }
 
-        $unassigned = FoodRequest::with(['food.restaurant', 'beneficiary', 'deliveries'])
+        $unassigned = FoodRequest::with(['food.restaurant', 'beneficiary', 'delivery.volunteer'])
             ->where('type', 'delivery')
             ->where('status', 'accepted')
             ->whereHas('food', fn ($f) => $f->unexpired(now()))
@@ -92,7 +92,7 @@ class AdminDeliveryController extends Controller
             abort_if($volunteer->is_deleted || $volunteer->trashed() || $volunteer->volunteer?->blocksAccess(),
                 422, 'Selected volunteer account is not active or approved.');
 
-            $activeDelivery = $benefit->deliveries()->with('volunteer')->whereIn('status', Delivery::ACTIVE_STATUSES)->first();
+            $activeDelivery = $benefit->deliveries()->with('volunteer')->whereIn('status', Delivery::ACTIVE_STATUSES)->lockForUpdate()->first();
             if ($activeDelivery) {
                 abort_unless($request->boolean('reassign') && in_array($activeDelivery->status, ['awaiting_acceptance', 'on_the_way'], true),
                     409, 'This request already has an active delivery.');

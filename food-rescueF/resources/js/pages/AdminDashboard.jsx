@@ -167,13 +167,16 @@ function OverviewGrid({ overview, t }) {
 function ComprehensiveLedger({ comprehensive, t }) {
   const q = comprehensive.quantities || {};
   const d = comprehensive.donations || {};
+  const quantity = (key) => Object.entries(q.by_unit || {})
+    .map(([unit, amounts]) => `${amounts[key]} ${t("donation_unit_" + unit)}`).join(" · ") || "—";
   const rve = comprehensive.rescued_vs_expired || null;
   const items = [
-    [t("donation_original_quantity"), q.original_quantity ?? 0],
-    [t("donation_remaining_quantity"), q.remaining_quantity ?? 0],
-    [t("donation_reserved_quantity"), q.reserved_quantity ?? 0],
-    [t("donation_collected_quantity"), q.collected_quantity ?? 0],
-    [t("donation_received_quantity"), q.delivered_quantity ?? 0],
+    [t("donation_original_quantity"), quantity("original_quantity")],
+    [t("donation_remaining_quantity"), quantity("remaining_quantity")],
+    [t("donation_reserved_quantity"), quantity("reserved_quantity")],
+    [t("donation_collected_quantity"), quantity("collected_quantity")],
+    [t("donation_received_quantity"), quantity("delivered_quantity")],
+    [t("donation_cancelled_quantity"), quantity("cancelled_quantity")],
     [t("donation_meal_equivalent"), q.meal_equivalent_total ?? 0],
     [t("donor_near_expiration"), d.near_expiration ?? 0],
     [t("donor_expired"), d.expired ?? 0],
@@ -496,6 +499,7 @@ function AnalyticsView({ analytics, overview, comprehensive, expiring, t }) {
       <div className="ikram-card p-6" data-testid="analytics-chart">
         <h3 className="font-bold font-heading text-ikram-deep mb-6">{t("stats_meals_saved")} — last 7 days</h3>
         <div className="flex items-end gap-3 h-48">
+          {!analytics.length && <p>{t("no_data")}</p>}
           {analytics.map((d) => (
             <div key={d.date} className="flex-1 flex flex-col items-center gap-2">
               <div className="w-full bg-ikram-beige/70 rounded-brand relative" style={{ height: "100%" }}>

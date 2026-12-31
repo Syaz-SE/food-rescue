@@ -92,7 +92,6 @@ abstract class BasePlatformNotification extends Notification implements ShouldQu
         Log::warning('Queued notification delivery failed.', [
             'notification' => static::class,
             'exception_type' => $exception::class,
-            'message' => $exception->getMessage(),
         ]);
     }
 
